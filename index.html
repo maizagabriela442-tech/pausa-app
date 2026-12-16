@@ -91,7 +91,7 @@ dialog::backdrop{background:#0008}
   </div>
   <nav id="nav" aria-label="Seções">
    <button data-v="inicio">Início</button>
-   <button data-v="gastos">Gastos</button>
+   <button data-v="gastos">Saídas</button>
    <button data-v="fixos">Fixos<span class="dot" id="dFix" hidden></span></button>
    <button data-v="entradas">Entradas</button>
    <button data-v="balanco">Balanço</button>
@@ -130,10 +130,11 @@ dialog::backdrop{background:#0008}
 <section id="v-gastos" hidden>
  <div class="grid">
   <div class="box">
-   <h2>Registrar gasto</h2>
+   <h2>Registrar saída</h2>
+   <p class="hint" style="margin-top:-6px">Compras e gastos do dia a dia, fora dos gastos fixos.</p>
    <form id="fGasto">
     <div class="row">
-     <div><label for="gValor">Valor (R$)</label><input id="gValor" inputmode="decimal" required placeholder="0,00"></div>
+     <div><label for="gValor" id="gValorL">Valor (R$)</label><input id="gValor" inputmode="decimal" required placeholder="0,00"></div>
      <div><label for="gData">Data</label><input id="gData" type="date" required></div>
     </div>
     <div class="row">
@@ -145,7 +146,18 @@ dialog::backdrop{background:#0008}
      <div><label for="gHumor">Como você estava?</label><select id="gHumor"></select></div>
      <div><label for="gTipo">Tipo</label><select id="gTipo"><option value="n">Necessário</option><option value="v">Vontade</option></select></div>
     </div>
-    <div class="acts"><button class="pri">Salvar gasto</button></div>
+    <label style="display:flex;gap:8px;align-items:center;font-size:15px;color:var(--ink);margin-top:12px"><input type="checkbox" id="gParc" style="width:auto;min-height:0"> Compra parcelada</label>
+    <div id="gParcBox" hidden>
+     <div class="row" style="margin-top:8px">
+      <div><label for="gN">Número de parcelas</label><input id="gN" type="number" min="2" max="72" value="2" inputmode="numeric"></div>
+      <div><label for="gModo">O valor acima é</label><select id="gModo"><option value="t">O total da compra</option><option value="p">O valor de cada parcela</option></select></div>
+     </div>
+     <div class="row">
+      <div><label for="gPrim">1ª parcela em</label><select id="gPrim"><option value="0">Mesmo mês da compra</option><option value="1">Mês seguinte (fatura)</option></select></div>
+     </div>
+     <p class="hint" id="gParcInfo"></p>
+    </div>
+    <div class="acts"><button class="pri">Salvar saída</button></div>
    </form>
   </div>
   <div class="box">
@@ -223,6 +235,7 @@ dialog::backdrop{background:#0008}
   <div class="box"><h3>De onde vem o dinheiro</h3><div id="bFontes"></div></div>
   <div class="box"><h3>Para onde vai (parte de cada R$ 100 que entra)</h3><div id="bDestino"></div></div>
   <div class="box"><h3>Como você pagou</h3><div id="bPag"></div></div>
+  <div class="box"><h3>Parcelas nos próximos meses</h3><div id="bFut"></div></div>
  </div>
  <div class="box" style="margin-top:16px"><h3>Últimos 6 meses</h3><div id="bHist"></div></div>
 </section>
@@ -328,7 +341,7 @@ dialog::backdrop{background:#0008}
 
 <script>
 {
-const CATS=['Alimentação','Mercado','Transporte','Moradia','Contas','Saúde','Lazer','Roupas','Beleza','Educação','Compras','Presentes','Assinaturas','Outros'];
+const CATS=['Alimentação','Mercado','Transporte','Moradia','Contas','Saúde','Lazer','Roupas','Beleza','Educação','Compras','Eletrônicos','Casa','Presentes','Assinaturas','Pets','Dívidas','Investimento','Transferência','Outros'];
 const HUMOR=['Tranquila','Feliz','Entediada','Cansada','Triste','Ansiosa','Estressada','Empolgada'];
 const PERG=[['p1','Eu preciso disso ou só quero agora?',['Preciso','Só quero']],['p2','Já tenho algo parecido?',['Não','Sim']],['p3','Vou usar daqui a 3 meses?',['Sim','Não sei','Não']],['p4','Estou comprando por tédio, tristeza ou ansiedade?',['Não','Talvez','Sim']]];
 const $=s=>document.querySelector(s);
@@ -388,9 +401,19 @@ $('#fRapido').addEventListener('submit',e=>{e.preventDefault();const v=num($('#r
  novoGasto({valor:v,cat:$('#rCat').value,desc:$('#rDesc').value.trim()});e.target.reset();toast('Gasto de '+brl(v)+' registrado')});
 $('#rParaEspera').onclick=()=>{$('#dPreco').value=$('#rValor').value;$('#dNome').value=$('#rDesc').value;$('#dCat').value=$('#rCat').value;$('#fRapido').reset();location.hash='espera';atualizaDesejo();$('#dNome').focus()};
 
+const addMes=(s,k)=>{const [y,m,d]=s.split('-').map(Number);const ult=new Date(y,m-1+k+1,0).getDate();const x=new Date(y,m-1+k,Math.min(d,ult));return ymd(x)};
+function parcelas(v,n,modo){const tot=modo==='p'?v*n:v,c=Math.round(tot/n*100)/100;const a=Array(n).fill(c);a[n-1]=Math.round((tot-c*(n-1))*100)/100;return {tot,a}}
+function infoParc(){const on=$('#gParc').checked;$('#gParcBox').hidden=!on;if(on&&$('#gPag').value!=='Crédito'&&!infoParc.mexeu){$('#gPag').value='Crédito'}
+ const v=num($('#gValor').value),n=Math.max(2,Math.min(72,parseInt($('#gN').value)||2));
+ $('#gParcInfo').textContent=on&&v>0?(()=>{const {tot,a}=parcelas(v,n,$('#gModo').value),d=$('#gData').value||hoje(),p0=addMes(d,+$('#gPrim').value);return `${n}x de ${brl(a[0])} (total ${brl(tot)}), de ${nomeMes(p0.slice(0,7))} a ${nomeMes(addMes(p0,n-1).slice(0,7))}. Cada parcela entra sozinha no mês dela.`})():''}
+['#gParc','#gN','#gModo','#gPrim','#gValor','#gData'].forEach(s=>$(s).addEventListener('input',infoParc));$('#gPag').addEventListener('input',()=>infoParc.mexeu=true);
 $('#fGasto').addEventListener('submit',e=>{e.preventDefault();const v=num($('#gValor').value);if(v<=0)return toast('Informe um valor');
- novoGasto({valor:v,data:$('#gData').value||hoje(),cat:$('#gCat').value,pag:$('#gPag').value,desc:$('#gDesc').value.trim(),humor:$('#gHumor').value,tipo:$('#gTipo').value});
- const d=$('#gData').value;e.target.reset();$('#gData').value=d;toast('Gasto de '+brl(v)+' salvo')});
+ const base={data:$('#gData').value||hoje(),cat:$('#gCat').value,pag:$('#gPag').value,desc:$('#gDesc').value.trim(),humor:$('#gHumor').value,tipo:$('#gTipo').value};
+ if($('#gParc').checked){const n=Math.max(2,Math.min(72,parseInt($('#gN').value)||2)),{tot,a}=parcelas(v,n,$('#gModo').value),gr=uid(),p0=addMes(base.data,+$('#gPrim').value),nome=base.desc||base.cat;
+  a.forEach((x,i)=>novoGasto(Object.assign({},base,{valor:x,data:addMes(p0,i),desc:`${nome} (${i+1}/${n})`,parc:{g:gr,i:i+1,n,tot,compra:base.data}})));
+  toast(`Compra de ${brl(tot)} lançada em ${n}x de ${brl(a[0])}`)}
+ else{novoGasto(base);toast('Saída de '+brl(v)+' salva')}
+ const d=$('#gData').value;e.target.reset();infoParc.mexeu=false;$('#gData').value=d;infoParc()});
 $('#fMes').addEventListener('input',renderGastos);$('#fMesE').addEventListener('input',render);$('#fMesB').addEventListener('input',render);$('#fMesF').addEventListener('input',render);
 function limpaFixo(){$('#fFixo').reset();$('#xCat').value='Contas';$('#xId').value='';$('#xSalvar').textContent='Adicionar';$('#fxTit').textContent='Novo gasto fixo';$('#xCancel').hidden=true}
 $('#xCancel').onclick=limpaFixo;$('#xCat').value='Contas';
@@ -433,7 +456,11 @@ document.body.addEventListener('click',e=>{const b=e.target.closest('[data-a]');
  if(a==='editf'){$('#xId').value=id;$('#xNome').value=it.nome;$('#xValor').value=String(it.valor).replace('.',',');$('#xDia').value=it.dia;$('#xCat').value=it.cat;$('#xPag').value=it.pag;$('#xVar').checked=!!it.varia;$('#xSalvar').textContent='Salvar';$('#fxTit').textContent='Editar gasto fixo';$('#xCancel').hidden=false;$('#xNome').focus()}
  if(a==='pausef'){put(Object.assign({},it,{ativo:!it.ativo}));toast(it.ativo?'Gasto fixo pausado':'Gasto fixo reativado')}
  if(a==='delf'){const old=del(id);toast('Gasto fixo apagado',()=>put(old))}
- if(a==='delg'){const old=del(id);toast('Gasto apagado',()=>put(old))}
+ if(a==='delg'){if(it&&it.parc){const g=it.parc.g,fut=all('g').filter(x=>x.parc&&x.parc.g===g);
+   abrir(`<h2>Apagar parcela</h2><p>${esc(it.desc)}</p><p class="hint">Esta compra tem ${fut.length} parcela${fut.length>1?'s':''} lançada${fut.length>1?'s':''}.</p><div class="acts"><button class="no" id="pa1">Só esta</button><button class="no" id="pa2">Esta e as próximas</button><button class="no" id="pa3">A compra inteira</button><button id="paX">Cancelar</button></div>`,()=>{
+    const go=l=>{const olds=l.map(x=>del(x.id));fechar();toast(olds.length+(olds.length>1?' parcelas apagadas':' parcela apagada'),()=>olds.forEach(put))};
+    $('#pa1').onclick=()=>go([it]);$('#pa2').onclick=()=>go(fut.filter(x=>x.parc.i>=it.parc.i));$('#pa3').onclick=()=>go(fut);$('#paX').onclick=fechar})}
+  else{const old=del(id);toast('Saída apagada',()=>put(old))}}
  if(a==='deld'){const old=del(id);toast('Desejo removido',()=>put(old))}
  if(a==='delm'){const old=del(id);toast('Meta apagada',()=>put(old))}
  if(a==='decidir')decidir(it);
@@ -521,7 +548,7 @@ function render(){
  {const b=cfg().backup;$('#ondeSalva').textContent='Seus dados ficam só neste celular, mesmo sem internet. Faça um backup de vez em quando e guarde o arquivo (no Drive ou mandando para você mesma), para não perder nada se trocar de aparelho ou limpar o navegador. '+(b?'Último backup: '+new Date(b).toLocaleDateString('pt-BR')+'.':'Nenhum backup feito ainda.')}
  atualizaDesejo();
 }
-function liGasto(g){return `<li><div class="g"><b>${esc(g.desc||g.cat)}</b><small><span class="tag">${esc(g.cat)}</span>${esc(g.pag||'')}${g.humor?' · '+esc(g.humor.toLowerCase()):''}${g.origem?' · da lista de espera':''}${g.fixo?' · fixo':''}</small></div><span class="val">${brl(g.valor)}</span><button class="sm" data-a="delg" data-id="${esc(g.id)}" aria-label="Apagar">×</button></li>`}
+function liGasto(g){return `<li><div class="g"><b>${esc(g.desc||g.cat)}</b><small><span class="tag">${esc(g.cat)}</span>${esc(g.pag||'')}${g.humor?' · '+esc(g.humor.toLowerCase()):''}${g.origem?' · da lista de espera':''}${g.fixo?' · fixo':''}${g.parc?' · parcela '+g.parc.i+' de '+g.parc.n+' (total '+brl(g.parc.tot)+')':''}</small></div><span class="val">${brl(g.valor)}</span><button class="sm" data-a="delg" data-id="${esc(g.id)}" aria-label="Apagar">×</button></li>`}
 function renderGastos(){
  const m=$('#fMes').value||mesAtual(),q=$('#fBusca').value.trim().toLowerCase();
  const gs=all('g').filter(g=>g.data.startsWith(m)&&(!q||(g.desc+' '+g.cat).toLowerCase().includes(q))).sort((a,b)=>a.data===b.data?b.criado-a.criado:a.data<b.data?1:-1);
@@ -547,12 +574,14 @@ function renderBalanco(){
  const eco=all('d').filter(d=>d.status==='desisti'&&d.fim&&ymd(new Date(d.fim)).startsWith(m)).reduce((s,d)=>s+d.preco,0);
  $('#stBal').innerHTML=[['--green',brl(E),'entrou em '+nomeMes(m)],['--red',brl(G),'saiu'],[sal>=0?'--blue':'--red',brl(sal),sal>=0?'sobrou':'faltou'],['--amber',brl(eco),'deixou de gastar com a lista de espera']].map(([c,b,s])=>`<div class="stat" style="--c:var(${c})"><b>${b}</b><span>${esc(s)}</span></div>`).join('');
  const mx=Math.max(E,G,1);
- $('#bComp').innerHTML=`<div class="bar"><span>Entrou</span><div class="track" style="--c:var(--green)"><i style="width:${E/mx*100}%"></i></div><b>${brl(E)}</b></div><div class="bar"><span>Saiu: fixos</span><div class="track" style="--c:var(--blue)"><i style="width:${gs.filter(g=>g.fixo).reduce((s,g)=>s+g.valor,0)/mx*100}%"></i></div><b>${brl(gs.filter(g=>g.fixo).reduce((s,g)=>s+g.valor,0))}</b></div><div class="bar"><span>Saiu: total</span><div class="track" style="--c:var(--red)"><i style="width:${G/mx*100}%"></i></div><b>${brl(G)}</b></div>`;
+ $('#bComp').innerHTML=`<div class="bar"><span>Entrou</span><div class="track" style="--c:var(--green)"><i style="width:${E/mx*100}%"></i></div><b>${brl(E)}</b></div><div class="bar"><span>Saiu: fixos</span><div class="track" style="--c:var(--blue)"><i style="width:${gs.filter(g=>g.fixo).reduce((s,g)=>s+g.valor,0)/mx*100}%"></i></div><b>${brl(gs.filter(g=>g.fixo).reduce((s,g)=>s+g.valor,0))}</b></div><div class="bar"><span>Saiu: variáveis</span><div class="track" style="--c:var(--amber)"><i style="width:${gs.filter(g=>!g.fixo).reduce((s,g)=>s+g.valor,0)/mx*100}%"></i></div><b>${brl(gs.filter(g=>!g.fixo).reduce((s,g)=>s+g.valor,0))}</b></div><div class="bar"><span>Saiu: total</span><div class="track" style="--c:var(--red)"><i style="width:${G/mx*100}%"></i></div><b>${brl(G)}</b></div>`;
  const vont=gs.filter(g=>g.tipo==='v').reduce((s,g)=>s+g.valor,0),fix=gs.filter(g=>g.fixo).reduce((s,g)=>s+g.valor,0);
  $('#bFrase').textContent=E?`Você gastou ${Math.round(G/E*100)}% do que entrou.`+(fix?` Gastos fixos: ${brl(fix)} (${Math.round(fix/E*100)}% do que entrou).`:'')+(vont?` ${brl(vont)} foram gastos por vontade.`:''):(G?'Registre suas entradas para comparar com o que saiu.':'');
  $('#bFontes').innerHTML=bars(soma(es,'fonte').map(([k,v])=>[k,v,brl(v)+(E?' · '+Math.round(v/E*100)+'%':'')]),'var(--green)');
  const base=E||G;
  $('#bDestino').innerHTML=bars(soma(gs,'cat').map(([k,v])=>[k,v,(E?'R$ '+(v/E*100).toFixed(0)+' · ':'')+brl(v)]).concat(E&&sal>0?[['Sobrou',sal,'R$ '+(sal/E*100).toFixed(0)+' · '+brl(sal)]]:[]),'var(--red)');
+ {const pr=all('g').filter(g=>g.parc&&g.data.slice(0,7)>mesAtual()),pm={};pr.forEach(g=>pm[g.data.slice(0,7)]=(pm[g.data.slice(0,7)]||0)+g.valor);
+  const ks=Object.keys(pm).sort().slice(0,12);$('#bFut').innerHTML=ks.length?`<p>Você já tem <b>${brl(pr.reduce((s,g)=>s+g.valor,0))}</b> em parcelas a pagar depois deste mês.</p>`+bars(ks.map(k=>[parseD(k+'-01').toLocaleDateString('pt-BR',{month:'short',year:'2-digit'}),pm[k],brl(pm[k])]),'var(--amber)'):'<p class="empty">Nenhuma parcela futura.</p>'}
  $('#bPag').innerHTML=bars(soma(gs,'pag').map(([k,v])=>[k,v,brl(v)]),'var(--blue)');
  const ms=[];const d0=parseD(mesAtual()+'-01');for(let i=5;i>=0;i--){const d=new Date(d0.getFullYear(),d0.getMonth()-i,1);ms.push(d.getFullYear()+'-'+pad(d.getMonth()+1))}
  const tot=(t,mm)=>all(t).filter(x=>x.data.startsWith(mm)).reduce((s,x)=>s+x.valor,0);
