@@ -48,7 +48,7 @@ nav{display:flex;gap:6px;overflow-x:auto;padding:28px 0 8px;scrollbar-width:none
 nav button{flex:none;border-color:var(--line);font-size:15px}
 nav button[aria-current=true]{background:var(--ink);border-color:var(--ink);color:var(--bg)}
 nav .dot{display:inline-block;min-width:20px;height:20px;border-radius:10px;background:var(--red);color:#fff;font-size:12px;line-height:20px;margin-left:6px;padding:0 5px}
-main{padding:16px 0 64px}
+main{padding:34px 0 64px}
 section[hidden],#novaVersao[hidden]{display:none!important}
 .grid{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr))}
 .box{background:var(--card);border-radius:16px;padding:18px}
@@ -131,6 +131,10 @@ dialog::backdrop{background:#0008}
     <div class="ins" id="rAlerta" hidden style="border-color:var(--amber)"></div>
     <div class="acts"><button class="pri">Registrar gasto</button><button type="button" id="rParaEspera">É um desejo, quero esperar</button></div>
    </form>
+  </div>
+  <div class="box">
+   <h2>Gastos fixos do mês</h2>
+   <div id="fixInicio"></div>
   </div>
   <div class="box">
    <h2>Agora</h2>
@@ -594,6 +598,11 @@ function renderLimites(){const ls=all('l').sort((a,b)=>a.criado-b.criado);let al
   <p class="hint">Hoje: ${brl(u.hj)}${u.resta>0&&u.dias>1?` · dá para usar cerca de ${brl(u.porDia)} por dia nos ${u.dias} dias que faltam`:''}</p>
   <div class="acts"><button class="sm" data-a="editl" data-id="${esc(l.id)}">Editar</button><button class="sm" data-a="dell" data-id="${esc(l.id)}">Apagar</button></div></div>`}).join(''):'<p class="empty">Nenhum limite ainda. Separe um valor para alimentação, lazer ou o que quiser controlar.</p>';
  $('#dLim').hidden=!alerta;$('#dLim').textContent=alerta}
+function renderFixInicio(){const m=mesAtual(),l=statusFixos(m);if(!l.length){$('#fixInicio').innerHTML='<p class="empty">Nenhum gasto fixo cadastrado. <a href="#fixos">Cadastrar aluguel, contas e assinaturas</a></p>';return}
+ const tot=l.reduce((s,x)=>s+(x.pg?x.pg.valor:x.f.valor),0),pago=l.filter(x=>x.pg).reduce((s,x)=>s+x.pg.valor,0),pend=l.filter(x=>!x.pg);
+ const cor={atrasado:'var(--red)',logo:'var(--amber)',aberto:'var(--line)'},txt={atrasado:'Atrasado',logo:'Vence em breve',aberto:'A vencer'};
+ $('#fixInicio').innerHTML=`<div class="track" style="--c:var(--green)"><i style="width:${tot?pago/tot*100:0}%"></i></div><p style="margin:4px 0 8px"><b>${brl(pago)}</b> pagos de ${brl(tot)} · faltam <b>${brl(tot-pago)}</b></p>`+
+ (pend.length?'<ul class="list">'+pend.slice(0,5).map(({f,v,st})=>`<li><div class="g"><b>${esc(f.nome)}</b><small><span class="tag" style="background:${cor[st]};color:${st==='aberto'?'inherit':'#fff'}">${txt[st]}</span>dia ${new Date(parseD(v)).getDate()}</small></div><span class="val">${brl(f.valor)}</span><button class="ok sm" data-a="pagar" data-id="${esc(f.id)}" data-m="${m}">Pagar</button></li>`).join('')+'</ul>'+(pend.length>5?`<p class="hint">e mais ${pend.length-5}…</p>`:''):'<p class="hint">Tudo pago este mês.</p>')+'<p><a href="#fixos">Ver todos os gastos fixos</a></p>'}
 function renderFixos(){
  const m=$('#fMesF').value||mesAtual(),l=statusFixos(m),inat=all('f').filter(f=>f.ativo===false);
  const tot=l.reduce((s,x)=>s+(x.pg?x.pg.valor:x.f.valor),0),pago=l.filter(x=>x.pg).reduce((s,x)=>s+x.pg.valor,0);
@@ -646,7 +655,7 @@ function render(){
  if(!ag)ag='<p class="empty">Comece registrando seu primeiro gasto do dia ao lado, ou coloque um desejo na lista de espera.</p>';
  $('#agora').innerHTML=ag;
 
- renderGastos();renderFixos();renderLimites();renderEntradas();renderBalanco();renderEspera(esp,ds);renderMetas(ms,desis);renderRev(gs,revs);renderPadroes(gs,ds);
+ renderGastos();renderFixos();renderFixInicio();renderLimites();renderEntradas();renderBalanco();renderEspera(esp,ds);renderMetas(ms,desis);renderRev(gs,revs);renderPadroes(gs,ds);
  const c=cfg();if(document.activeElement?.closest('#fHora,#fOrc')==null){$('#aRenda').value=c.renda||'';$('#aHoras').value=c.horas||'';$('#aHora').value=c.hora||'';$('#aOrc').value=c.orc||''}
  const h=horaValor();$('#horaAtual').textContent=h?`Sua hora vale ${brl(h)}.`:'';
  {const b=cfg().backup;$('#ondeSalva').textContent=COM_LOGIN?'Tudo o que você registra fica guardado na sua conta. Entre com o mesmo e-mail e senha em qualquer celular ou computador para ver seus dados. Sem internet, o app continua funcionando e envia o que faltar quando a conexão voltar. O backup é opcional. '+(b?'Último backup: '+new Date(b).toLocaleDateString('pt-BR')+'.':''):'Seus dados ficam só neste celular, mesmo sem internet. Faça um backup de vez em quando e guarde o arquivo (no Drive ou mandando para você mesma), para não perder nada se trocar de aparelho ou limpar o navegador. '+(b?'Último backup: '+new Date(b).toLocaleDateString('pt-BR')+'.':'Nenhum backup feito ainda.')}
@@ -732,10 +741,10 @@ function renderPadroes(gs,ds){
 {const nome={'':'automático',light:'claro',dark:'escuro',rosa:'rosa pastel',lilas:'lilás pastel',menta:'verde menta',azul:'azul bebê',pessego:'pêssego'},cor={rosa:'#c9577f',lilas:'#7c62c4',menta:'#2f8f6f',azul:'#4a7fc8',pessego:'#cf7444'};let t='';try{t=localStorage.getItem('pausa-tema')||''}catch(e){}if(!(t in nome))t='';
  const ap=()=>{const d=document.documentElement;delete d.dataset.pastel;if(!t)delete d.dataset.theme;else if(t==='light'||t==='dark')d.dataset.theme=t;else{d.dataset.theme='light';d.dataset.pastel=t}$('#temaSel').value=t;const m=document.querySelector('meta[name=theme-color]');if(m)m.content=t==='dark'?'#0e1116':cor[t]||'#0a5cff'};ap();
  $('#temaSel').addEventListener('change',e=>{t=e.target.value;try{t?localStorage.setItem('pausa-tema',t):localStorage.removeItem('pausa-tema')}catch(err){}ap();toast('Fundo '+nome[t]+(t?'':' (segue o celular)'))})}
-if(!COM_LOGIN){const olhoA='<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>',olhoF='<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 5.1A10.8 10.8 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4.2M6.6 6.6C3.7 8.5 2 12 2 12s3.6 7 10 7a10 10 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>';
+{const olhoA='<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>',olhoF='<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 5.1A10.8 10.8 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4.2M6.6 6.6C3.7 8.5 2 12 2 12s3.6 7 10 7a10 10 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>';
  const ap=()=>{const b=$('#olho');b.innerHTML=(OCULTO?olhoF+'<span>Mostrar valores</span>':olhoA+'<span>Ocultar valores</span>');b.setAttribute('aria-pressed',OCULTO)};ap();
  $('#olho').onclick=()=>{OCULTO=!OCULTO;try{localStorage.setItem('pausa-oculto',OCULTO?'1':'0')}catch(e){}ap();render()}}
-loadLocal();show(location.hash.slice(1));render();
+if(!COM_LOGIN)loadLocal();show(location.hash.slice(1));render();
 window.App={
  entrar(uid,email){LK='pausa-u-'+uid;loadLocal();$('#quem').textContent=email;$('#contaBox').hidden=false;setSync('Conta: '+email);render()},
  sair(){S={};LK=LEG;$('#contaBox').hidden=true;render()},
