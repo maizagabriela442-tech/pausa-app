@@ -638,6 +638,7 @@ function render(){
   ['--blue',brl(gHoje),'gastos hoje'],
   ['--blue',brl(eMes-gMes),`saldo do mês (entrou ${brl(eMes)})`],
   ['--red',brl(gMes),orc?`no mês, de ${brl(orc)} (${Math.round(gMes/orc*100)}%)`:'gastos este mês'],
+  (()=>{const sf=statusFixos(mes),ft=sf.reduce((s,x)=>s+(x.pg?x.pg.valor:x.f.valor),0),fp=sf.filter(x=>x.pg).reduce((s,x)=>s+x.pg.valor,0);return ['--blue',brl(ft),sf.length?`em gastos fixos este mês (${brl(fp)} pagos, ${brl(ft-fp)} a pagar)`:'em gastos fixos (nenhum cadastrado)']})(),
   ['--amber',String(esp.length),'desejos em pausa']
  ].map(([c,b,s])=>`<div class="stat" style="--c:var(${c})"><b>${b}</b><span>${s}</span></div>`).join('');
 
