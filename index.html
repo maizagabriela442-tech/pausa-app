@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="manifest" href="manifest.webmanifest">
+<script src="firebase-config.js"></script>
 <meta name="theme-color" content="#0a5cff">
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="icon" href="icon-192.png">
@@ -15,6 +16,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
+#login{position:fixed;inset:0;z-index:20;background:var(--bg);display:grid;place-items:center;padding:16px;overflow:auto;border-top:8px solid var(--blue)}#login[hidden]{display:none}.lbox{width:min(420px,100%)}.lbox h1{margin-bottom:4px}
 :root{color-scheme:light dark;--bg:light-dark(#ffffff,#0e1116);--ink:light-dark(#111418,#eef1f5);--mut:light-dark(#5b6470,#9aa4b2);--line:light-dark(#e4e7ec,#262c36);--card:light-dark(#f6f7f9,#161b23);--red:#e6261f;--blue:light-dark(#0a5cff,#4d8bff);--amber:#ffb400;--green:#00a05a}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
@@ -353,6 +355,7 @@ dialog::backdrop{background:#0008}
     <label for="aOrc">Limite de gastos por mês (R$)</label><input id="aOrc" inputmode="decimal">
     <div class="acts"><button class="pri">Salvar</button></div>
    </form>
+   <div id="contaBox" hidden><h2 style="margin-top:20px">Sua conta</h2><p>Conectada como <b id="quem"></b></p><div class="acts"><button type="button" id="sairBtn">Sair da conta</button></div></div>
    <h2 style="margin-top:20px">Seus dados</h2>
    <p class="hint" id="ondeSalva"></p>
    <div class="acts"><button type="button" class="pri" id="exportar">Fazer backup</button><button type="button" id="importar">Restaurar backup</button><button type="button" id="copiar">Copiar para planilha</button></div><input type="file" id="arq" accept=".json,application/json" hidden>
@@ -366,6 +369,20 @@ dialog::backdrop{background:#0008}
 <div class="toast" id="toast" role="status"></div>
 <div id="novaVersao" role="alert" hidden style="position:fixed;left:12px;right:12px;top:12px;z-index:10;max-width:520px;margin:0 auto;background:var(--blue);color:#fff;border-radius:14px;padding:12px 14px;display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;box-shadow:0 6px 24px #0004"><b>Nova versão disponível</b><button id="atualizarJa" style="border-color:#fff;color:#fff">Toque para atualizar</button></div>
 
+<div id="login" hidden>
+ <div class="lbox">
+  <h1>Pausa</h1>
+  <p class="hint" id="lgSub">Entre para ver seus gastos em qualquer aparelho.</p>
+  <form id="lgForm" novalidate>
+   <label for="lgEmail">E-mail</label><input id="lgEmail" type="email" autocomplete="email" required>
+   <div id="lgSenhaBox"><label for="lgSenha" style="margin-top:10px">Senha</label><input id="lgSenha" type="password" autocomplete="current-password" minlength="6" required></div>
+   <div id="lgSenha2Box" hidden><label for="lgSenha2" style="margin-top:10px">Repita a senha</label><input id="lgSenha2" type="password" autocomplete="new-password"></div>
+   <p id="lgMsg" role="alert" style="min-height:1.5em;margin:10px 0 0"></p>
+   <div class="acts"><button class="pri" id="lgBtn" style="flex:1">Entrar</button></div>
+  </form>
+  <div class="acts" style="justify-content:space-between"><button type="button" class="sm" id="lgTroca" style="border:0;padding:0;text-decoration:underline">Ainda não tenho conta</button><button type="button" class="sm" id="lgEsq" style="border:0;padding:0;text-decoration:underline">Esqueci minha senha</button></div>
+ </div>
+</div>
 <script>
 {
 const CATS=['Alimentação','Mercado','Transporte','Moradia','Contas','Saúde','Lazer','Roupas','Beleza','Educação','Compras','Eletrônicos','Casa','Presentes','Assinaturas','Pets','Dívidas','Investimento','Transferência','Outros'];
@@ -388,11 +405,11 @@ const opts=(a,sel)=>a.map(x=>`<option${x===sel?' selected':''}>${esc(x)}</option
 /* ---------- armazenamento ---------- */
 let S={};            // id -> item
 let db=null,col=null;
-const LK='pausa-app-v1';
+const LEG='pausa-app-v1';let LK=LEG;const COM_LOGIN=!!window.PAUSA_FIREBASE;
 function loadLocal(){try{S=JSON.parse(localStorage.getItem(LK)||'{}')||{}}catch(e){S={}}}
 function saveLocal(){try{localStorage.setItem(LK,JSON.stringify(S))}catch(e){}}
-function put(it){S[it.id]=it;saveLocal();if(col)col.doc(it.id).set(it).catch(()=>setSync('Erro ao salvar na nuvem, salvo neste aparelho'));render()}
-function del(id){const old=S[id];delete S[id];saveLocal();if(col)col.doc(id).delete().catch(()=>{});render();return old}
+function put(it){S[it.id]=it;saveLocal();window.Nuvem&&Nuvem.set(it);render()}
+function del(id){const old=S[id];delete S[id];saveLocal();window.Nuvem&&Nuvem.del(id);render();return old}
 const all=t=>Object.values(S).filter(x=>x.t===t);
 const cfg=()=>S.config||{id:'config',t:'c'};
 function setSync(t){$('#sync').textContent=t}
@@ -622,7 +639,7 @@ function render(){
  renderGastos();renderFixos();renderLimites();renderEntradas();renderBalanco();renderEspera(esp,ds);renderMetas(ms,desis);renderRev(gs,revs);renderPadroes(gs,ds);
  const c=cfg();if(document.activeElement?.closest('#fHora,#fOrc')==null){$('#aRenda').value=c.renda||'';$('#aHoras').value=c.horas||'';$('#aHora').value=c.hora||'';$('#aOrc').value=c.orc||''}
  const h=horaValor();$('#horaAtual').textContent=h?`Sua hora vale ${brl(h)}.`:'';
- {const b=cfg().backup;$('#ondeSalva').textContent='Seus dados ficam só neste celular, mesmo sem internet. Faça um backup de vez em quando e guarde o arquivo (no Drive ou mandando para você mesma), para não perder nada se trocar de aparelho ou limpar o navegador. '+(b?'Último backup: '+new Date(b).toLocaleDateString('pt-BR')+'.':'Nenhum backup feito ainda.')}
+ {const b=cfg().backup;$('#ondeSalva').textContent=COM_LOGIN?'Tudo o que você registra fica guardado na sua conta. Entre com o mesmo e-mail e senha em qualquer celular ou computador para ver seus dados. Sem internet, o app continua funcionando e envia o que faltar quando a conexão voltar. O backup é opcional. '+(b?'Último backup: '+new Date(b).toLocaleDateString('pt-BR')+'.':''):'Seus dados ficam só neste celular, mesmo sem internet. Faça um backup de vez em quando e guarde o arquivo (no Drive ou mandando para você mesma), para não perder nada se trocar de aparelho ou limpar o navegador. '+(b?'Último backup: '+new Date(b).toLocaleDateString('pt-BR')+'.':'Nenhum backup feito ainda.')}
  atualizaDesejo();
 }
 function liGasto(g){return `<li><div class="g"><b>${esc(g.desc||g.cat)}</b><small><span class="tag">${esc(g.cat)}</span>${esc(g.pag||'')}${g.humor?' · '+esc(g.humor.toLowerCase()):''}${g.origem?' · da lista de espera':''}${g.fixo?' · fixo':''}${g.parc?' · parcela '+g.parc.i+' de '+g.parc.n+' (total '+brl(g.parc.tot)+')':''}</small></div><span class="val">${brl(g.valor)}</span><button class="sm" data-a="delg" data-id="${esc(g.id)}" aria-label="Apagar">×</button></li>`}
@@ -702,7 +719,15 @@ function renderPadroes(gs,ds){
 }
 
 /* ---------- início ---------- */
-loadLocal();show(location.hash.slice(1));render();
+if(!COM_LOGIN)loadLocal();show(location.hash.slice(1));render();
+window.App={
+ entrar(uid,email){LK='pausa-u-'+uid;loadLocal();$('#quem').textContent=email;$('#contaBox').hidden=false;setSync('Conta: '+email);render()},
+ sair(){S={};LK=LEG;$('#contaBox').hidden=true;render()},
+ dados(o){S=o;saveLocal();if(!dlg.open)render()},
+ legado(){try{return JSON.parse(localStorage.getItem(LEG)||'{}')||{}}catch(e){return {}}},
+ limparLegado(){try{localStorage.removeItem(LEG)}catch(e){}},
+ abrir,fechar,toast,setSync,esc
+};
 setInterval(()=>{if(!dlg.open&&!document.activeElement?.matches('input,textarea,select'))render()},60000);
 
 if('serviceWorker' in navigator){
@@ -719,9 +744,10 @@ if('serviceWorker' in navigator){
 try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
 $('#exportar').onclick=()=>{const b=new Blob([JSON.stringify({app:'pausa',versao:1,em:new Date().toISOString(),dados:S},null,1)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='pausa-backup-'+hoje()+'.json';document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000);put(Object.assign({},cfg(),{backup:Date.now()}));toast('Backup salvo nos downloads')};
 $('#importar').onclick=()=>$('#arq').click();
-$('#arq').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const j=JSON.parse(await f.text());const d=j.dados||j;let n=0;for(const k in d){const x=d[k];if(x&&x.id&&x.t&&!S[x.id]){S[x.id]=x;n++}}saveLocal();render();toast(n+' registros importados')}catch(err){toast('Arquivo inválido')}e.target.value=''};
+$('#arq').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const j=JSON.parse(await f.text());const d=j.dados||j;let n=0;for(const k in d){const x=d[k];if(x&&x.id&&x.t&&!S[x.id]){S[x.id]=x;n++}}saveLocal();if(window.Nuvem)Object.values(d).forEach(x=>x&&x.id&&x.t&&Nuvem.set(x));render();toast(n+' registros importados')}catch(err){toast('Arquivo inválido')}e.target.value=''};
 
 }
 </script>
+<script type="module" src="auth.js"></script>
 </body>
 </html>
