@@ -93,6 +93,7 @@ dialog::backdrop{background:#0008}
    <button data-v="inicio">Início</button>
    <button data-v="gastos">Saídas</button>
    <button data-v="fixos">Fixos<span class="dot" id="dFix" hidden></span></button>
+   <button data-v="limites">Limites<span class="dot" id="dLim" hidden></span></button>
    <button data-v="entradas">Entradas</button>
    <button data-v="balanco">Balanço</button>
    <button data-v="espera">Lista de espera<span class="dot" id="dEsp" hidden></span></button>
@@ -198,6 +199,29 @@ dialog::backdrop{background:#0008}
    <div class="row" style="max-width:320px"><div><label for="fMesF">Mês</label><input id="fMesF" type="month"></div></div>
    <div id="listaFixos"></div>
   </div>
+ </div>
+</section>
+
+<section id="v-limites" hidden>
+ <div class="grid">
+  <div class="box">
+   <h2 id="lTit">Separar um valor</h2>
+   <p class="hint" style="margin-top:-6px">Ex.: este mês posso gastar R$ 200 com alimentação.</p>
+   <form id="fLim">
+    <input type="hidden" id="lId">
+    <div class="row">
+     <div><label for="lCat">Para</label><select id="lCat"></select></div>
+     <div><label for="lValor">Posso gastar (R$)</label><input id="lValor" inputmode="decimal" required placeholder="200,00"></div>
+    </div>
+    <label for="lPer">Por</label><select id="lPer"><option value="m">Mês</option><option value="s">Semana (segunda a domingo)</option></select>
+    <div class="acts"><button class="pri" id="lSalvar">Salvar limite</button><button type="button" id="lCancel" hidden>Cancelar edição</button></div>
+   </form>
+   <h3 style="margin-top:18px">Avisos</h3>
+   <p class="hint">A cada saída registrada numa categoria com limite, o app mostra quanto você gastou hoje e quanto ainda resta. Ele avisa quando você chega a 80% e quando passa do limite.</p>
+   <div class="acts" id="notifBox" hidden><button type="button" id="notifOn">Receber avisos também nas notificações do celular</button></div>
+   <p class="hint" id="notifStatus"></p>
+  </div>
+  <div><h2>Como estão seus limites</h2><div id="listaLim"></div></div>
  </div>
 </section>
 
@@ -381,7 +405,7 @@ const precisaRev=g=>!g.rev&&(g.origem||g.tipo==='v')&&Date.now()-(g.criado||pars
 function metaPrincipal(){return all('m').filter(m=>m.guardado<m.alvo).sort((a,b)=>a.criado-b.criado)[0]}
 
 /* ---------- navegação ---------- */
-const VIEWS=['inicio','gastos','fixos','entradas','balanco','espera','metas','revisao','padroes','ajustes'];
+const VIEWS=['inicio','gastos','fixos','limites','entradas','balanco','espera','metas','revisao','padroes','ajustes'];
 function show(v){if(!VIEWS.includes(v))v='inicio';VIEWS.forEach(x=>$('#v-'+x).hidden=x!==v);document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-current',b.dataset.v===v))}
 $('#nav').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;location.hash=b.dataset.v});
 addEventListener('hashchange',()=>show(location.hash.slice(1)));
@@ -397,7 +421,24 @@ function fechar(){try{dlg.close()}catch(e){dlg.removeAttribute('open')}}
 ['#gHumor','#dHumor'].forEach(s=>$(s).innerHTML=opts(HUMOR));
 $('#gData').value=hoje();$('#eData').value=hoje();['#fMes','#fMesE','#fMesB','#fMesF'].forEach(s=>$(s).value=mesAtual());
 
-function novoGasto(o){put(Object.assign({id:uid(),t:'g',criado:Date.now(),data:hoje(),pag:'Pix',tipo:'n'},o))}
+function novoGasto(o,quieto){const g=Object.assign({id:uid(),t:'g',criado:Date.now(),data:hoje(),pag:'Pix',tipo:'n'},o);put(g);if(!quieto)setTimeout(()=>avisoLimite(g),400)}
+const TODAS='Todas as saídas variáveis';
+function periodo(per,ref){const d=ref?parseD(ref):parseD(hoje());if(per==='m'){const i=new Date(d.getFullYear(),d.getMonth(),1),f=new Date(d.getFullYear(),d.getMonth()+1,0);return [ymd(i),ymd(f)]}
+ const k=(d.getDay()+6)%7,i=new Date(d.getFullYear(),d.getMonth(),d.getDate()-k),f=new Date(i.getFullYear(),i.getMonth(),i.getDate()+6);return [ymd(i),ymd(f)]}
+const entra=(l,g)=>l.cat===TODAS?!g.fixo:g.cat===l.cat;
+function usoLimite(l){const [i,f]=periodo(l.per),gs=all('g').filter(g=>g.data>=i&&g.data<=f&&entra(l,g));const usado=gs.reduce((s,g)=>s+g.valor,0),hj=gs.filter(g=>g.data===hoje()).reduce((s,g)=>s+g.valor,0);
+ const dias=Math.max(1,Math.round((parseD(f)-parseD(hoje()))/DIA)+1),resta=l.valor-usado;return {i,f,usado,hj,resta,dias,pct:usado/l.valor*100,porDia:resta>0?resta/dias:0}}
+const perTxt=l=>l.per==='m'?'este mês':'esta semana';
+function notificar(t,c){try{if(window.Notification&&Notification.permission==='granted'&&navigator.serviceWorker)navigator.serviceWorker.ready.then(r=>r.showNotification(t,{body:c,icon:'icon-192.png',tag:'pausa-limite'})).catch(()=>{})}catch(e){}}
+function avisoLimite(g){const [p0,p1]=periodo('m');const ls=all('l').filter(l=>entra(l,g));const msgs=[];
+ ls.forEach(l=>{const u=usoLimite(l);if(g.data<u.i||g.data>u.f)return;const nome=l.cat===TODAS?'saídas variáveis':l.cat.toLowerCase();
+  let m=`Hoje você gastou ${brl(u.hj)} com ${nome}. `;
+  if(u.resta>=0)m+=`Ainda tem ${brl(u.resta)} para usar ${perTxt(l)}`+(u.dias>1?` (cerca de ${brl(u.porDia)} por dia).`:'.');else m+=`Você passou ${brl(-u.resta)} do limite de ${brl(l.valor)} ${perTxt(l)}.`;
+  const nivel=u.pct>=100?2:u.pct>=80?1:0;msgs.push({m,nivel,l,u})});
+ if(!msgs.length)return;msgs.sort((a,b)=>b.nivel-a.nivel);const top=msgs[0];
+ const tit=top.nivel===2?'Limite ultrapassado':top.nivel===1?`Atenção: ${Math.round(top.u.pct)}% do limite usado`:'Limite em dia';
+ abrir(`<h2 style="color:${top.nivel===2?'var(--red)':top.nivel===1?'#b07b00':'var(--green)'}">${tit}</h2>${msgs.map(x=>`<p>${esc(x.m)}</p><div class="track" style="--c:${x.nivel===2?'var(--red)':x.nivel===1?'var(--amber)':'var(--green)'}"><i style="width:${Math.min(100,x.u.pct)}%"></i></div><p class="hint">${brl(x.u.usado)} de ${brl(x.l.valor)} ${perTxt(x.l)}</p>`).join('')}<div class="acts"><button class="pri" id="limOk">Entendi</button></div>`,()=>{$('#limOk').onclick=fechar});
+ if(top.nivel)notificar(tit,top.m)}
 $('#fRapido').addEventListener('submit',e=>{e.preventDefault();const v=num($('#rValor').value);if(v<=0)return toast('Informe um valor');
  novoGasto({valor:v,cat:$('#rCat').value,desc:$('#rDesc').value.trim()});e.target.reset();toast('Gasto de '+brl(v)+' registrado')});
 $('#rParaEspera').onclick=()=>{$('#dPreco').value=$('#rValor').value;$('#dNome').value=$('#rDesc').value;$('#dCat').value=$('#rCat').value;$('#fRapido').reset();location.hash='espera';atualizaDesejo();$('#dNome').focus()};
@@ -411,11 +452,20 @@ function infoParc(){const on=$('#gParc').checked;$('#gParcBox').hidden=!on;if(on
 $('#fGasto').addEventListener('submit',e=>{e.preventDefault();const v=num($('#gValor').value);if(v<=0)return toast('Informe um valor');
  const base={data:$('#gData').value||hoje(),cat:$('#gCat').value,pag:$('#gPag').value,desc:$('#gDesc').value.trim(),humor:$('#gHumor').value,tipo:$('#gTipo').value};
  if($('#gParc').checked){const n=Math.max(2,Math.min(72,parseInt($('#gN').value)||2)),{tot,a}=parcelas(v,n,$('#gModo').value),gr=uid(),p0=addMes(base.data,+$('#gPrim').value),nome=base.desc||base.cat;
-  a.forEach((x,i)=>novoGasto(Object.assign({},base,{valor:x,data:addMes(p0,i),desc:`${nome} (${i+1}/${n})`,parc:{g:gr,i:i+1,n,tot,compra:base.data}})));
+  a.forEach((x,i)=>novoGasto(Object.assign({},base,{valor:x,data:addMes(p0,i),desc:`${nome} (${i+1}/${n})`,parc:{g:gr,i:i+1,n,tot,compra:base.data}}),i>0));
   toast(`Compra de ${brl(tot)} lançada em ${n}x de ${brl(a[0])}`)}
  else{novoGasto(base);toast('Saída de '+brl(v)+' salva')}
  const d=$('#gData').value;e.target.reset();infoParc.mexeu=false;$('#gData').value=d;infoParc()});
-$('#fMes').addEventListener('input',renderGastos);$('#fMesE').addEventListener('input',render);$('#fMesB').addEventListener('input',render);$('#fMesF').addEventListener('input',render);
+$('#fMes').addEventListener('input',renderGastos);$('#fMesE').addEventListener('input',render);$('#fMesB').addEventListener('input',render);
+$('#lCat').innerHTML=opts([TODAS].concat(CATS),'Alimentação');
+function limpaLim(){$('#fLim').reset();$('#lCat').value='Alimentação';$('#lId').value='';$('#lTit').textContent='Separar um valor';$('#lSalvar').textContent='Salvar limite';$('#lCancel').hidden=true}
+$('#lCancel').onclick=limpaLim;
+$('#fLim').addEventListener('submit',e=>{e.preventDefault();const v=num($('#lValor').value);if(v<=0)return toast('Informe um valor');const id=$('#lId').value,cat=$('#lCat').value,per=$('#lPer').value;
+ const dup=all('l').find(l=>l.cat===cat&&l.per===per&&l.id!==id);if(dup)return toast('Já existe um limite '+(per==='m'?'mensal':'semanal')+' para '+cat+'. Edite o que já existe.');
+ put(Object.assign({},id&&S[id]||{id:uid(),t:'l',criado:Date.now()},{cat,valor:v,per}));toast('Limite salvo');limpaLim()});
+if(window.Notification&&'serviceWorker' in navigator&&typeof navigator.serviceWorker.register==='function'&&location.protocol==='https:'&&!/claude/.test(location.hostname)){$('#notifBox').hidden=false;
+ const st=()=>$('#notifStatus').textContent=Notification.permission==='granted'?'Notificações do celular ativadas.':Notification.permission==='denied'?'As notificações estão bloqueadas nas configurações do navegador.':'';st();
+ $('#notifOn').onclick=async()=>{try{await Notification.requestPermission()}catch(e){}st();if(Notification.permission==='granted')notificar('Avisos ativados','Você vai ser avisada quando chegar perto dos seus limites.')}}$('#fMesF').addEventListener('input',render);
 function limpaFixo(){$('#fFixo').reset();$('#xCat').value='Contas';$('#xId').value='';$('#xSalvar').textContent='Adicionar';$('#fxTit').textContent='Novo gasto fixo';$('#xCancel').hidden=true}
 $('#xCancel').onclick=limpaFixo;$('#xCat').value='Contas';
 $('#fFixo').addEventListener('submit',e=>{e.preventDefault();const v=num($('#xValor').value),d=Math.min(31,Math.max(1,parseInt($('#xDia').value)||1));if(v<=0)return toast('Informe um valor');
@@ -457,6 +507,8 @@ document.body.addEventListener('click',e=>{const b=e.target.closest('[data-a]');
  if(a==='editf'){$('#xId').value=id;$('#xNome').value=it.nome;$('#xValor').value=String(it.valor).replace('.',',');$('#xDia').value=it.dia;$('#xCat').value=it.cat;$('#xPag').value=it.pag;$('#xVar').checked=!!it.varia;$('#xSalvar').textContent='Salvar';$('#fxTit').textContent='Editar gasto fixo';$('#xCancel').hidden=false;$('#xNome').focus()}
  if(a==='pausef'){put(Object.assign({},it,{ativo:!it.ativo}));toast(it.ativo?'Gasto fixo pausado':'Gasto fixo reativado')}
  if(a==='delf'){const old=del(id);toast('Gasto fixo apagado',()=>put(old))}
+ if(a==='editl'){$('#lId').value=id;$('#lCat').value=it.cat;$('#lValor').value=String(it.valor).replace('.',',');$('#lPer').value=it.per;$('#lTit').textContent='Editar limite';$('#lSalvar').textContent='Salvar';$('#lCancel').hidden=false;$('#lValor').focus()}
+ if(a==='dell'){const old=del(id);toast('Limite apagado',()=>put(old))}
  if(a==='delg'){if(it&&it.parc){const g=it.parc.g,fut=all('g').filter(x=>x.parc&&x.parc.g===g);
    abrir(`<h2>Apagar parcela</h2><p>${esc(it.desc)}</p><p class="hint">Esta compra tem ${fut.length} parcela${fut.length>1?'s':''} lançada${fut.length>1?'s':''}.</p><div class="acts"><button class="no" id="pa1">Só esta</button><button class="no" id="pa2">Esta e as próximas</button><button class="no" id="pa3">A compra inteira</button><button id="paX">Cancelar</button></div>`,()=>{
     const go=l=>{const olds=l.map(x=>del(x.id));fechar();toast(olds.length+(olds.length>1?' parcelas apagadas':' parcela apagada'),()=>olds.forEach(put))};
@@ -492,6 +544,14 @@ function pagarFixo(f,m){
 const vence=(f,m)=>{const [y,mm]=m.split('-').map(Number);const ult=new Date(y,mm,0).getDate();return y+'-'+pad(mm)+'-'+pad(Math.min(f.dia,ult))};
 function statusFixos(m){const gs=all('g');return all('f').filter(f=>f.ativo!==false&&ymd(new Date(f.criado)).slice(0,7)<=m).map(f=>{const pg=gs.find(g=>g.fixo===f.id&&g.fixoMes===m),v=vence(f,m);
  const st=pg?'pago':v<hoje()?'atrasado':(parseD(v)-parseD(hoje()))/DIA<=5?'logo':'aberto';return {f,pg,v,st}}).sort((a,b)=>a.v<b.v?-1:1)}
+function renderLimites(){const ls=all('l').sort((a,b)=>a.criado-b.criado);let alerta=0;
+ $('#listaLim').innerHTML=ls.length?ls.map(l=>{const u=usoLimite(l),n=u.pct>=100?2:u.pct>=80?1:0;if(n)alerta++;const cor=n===2?'var(--red)':n===1?'var(--amber)':'var(--green)';
+  return `<div class="wish" style="border-left-color:${cor}"><div class="hd"><div><h3>${esc(l.cat)}</h3><small class="hint">${l.per==='m'?'Por mês':'Por semana'} · ${new Date(parseD(u.i)).toLocaleDateString('pt-BR',{day:'numeric',month:'short'})} a ${new Date(parseD(u.f)).toLocaleDateString('pt-BR',{day:'numeric',month:'short'})}</small></div><span class="big">${brl(l.valor)}</span></div>
+  <div class="track" style="--c:${cor}"><i style="width:${Math.min(100,u.pct)}%"></i></div>
+  <p style="margin:4px 0"><b>${brl(u.usado)}</b> usados (${Math.round(u.pct)}%) · ${u.resta>=0?`<b>${brl(u.resta)}</b> ainda disponíveis`:`<b style="color:var(--red)">${brl(-u.resta)} acima do limite</b>`}</p>
+  <p class="hint">Hoje: ${brl(u.hj)}${u.resta>0&&u.dias>1?` · dá para usar cerca de ${brl(u.porDia)} por dia nos ${u.dias} dias que faltam`:''}</p>
+  <div class="acts"><button class="sm" data-a="editl" data-id="${esc(l.id)}">Editar</button><button class="sm" data-a="dell" data-id="${esc(l.id)}">Apagar</button></div></div>`}).join(''):'<p class="empty">Nenhum limite ainda. Separe um valor para alimentação, lazer ou o que quiser controlar.</p>';
+ $('#dLim').hidden=!alerta;$('#dLim').textContent=alerta}
 function renderFixos(){
  const m=$('#fMesF').value||mesAtual(),l=statusFixos(m),inat=all('f').filter(f=>f.ativo===false);
  const tot=l.reduce((s,x)=>s+(x.pg?x.pg.valor:x.f.valor),0),pago=l.filter(x=>x.pg).reduce((s,x)=>s+x.pg.valor,0);
@@ -536,6 +596,7 @@ function render(){
  {const sf=statusFixos(mes),atr=sf.filter(x=>x.st==='atrasado'),logo=sf.filter(x=>x.st==='logo');
   if(atr.length)ag+=`<div class="ins" style="border-color:var(--red)"><b>${atr.length===1?'1 conta fixa atrasada':atr.length+' contas fixas atrasadas'}:</b> ${atr.map(x=>esc(x.f.nome)).join(', ')}. <a href="#fixos">Ver</a></div>`;
   if(logo.length)ag+=`<div class="ins" style="border-color:var(--amber)"><b>Vence em breve:</b> ${logo.map(x=>esc(x.f.nome)+' (dia '+x.f.dia+')').join(', ')}. <a href="#fixos">Ver</a></div>`;}
+ all('l').forEach(l=>{const u=usoLimite(l);if(u.pct>=80)ag+=`<div class="ins" style="border-color:${u.pct>=100?'var(--red)':'var(--amber)'}"><b>${esc(l.cat)}:</b> ${u.resta>=0?`restam ${brl(u.resta)} ${perTxt(l)} (${Math.round(u.pct)}% usado)`:`passou ${brl(-u.resta)} do limite ${perTxt(l)}`}. <a href="#limites">Ver</a></div>`});
  if(orc&&gMes>orc)ag+=`<div class="ins" style="border-color:var(--red)">Você passou ${brl(gMes-orc)} do orçamento deste mês.</div>`;
  const mp=metaPrincipal();if(mp)ag+=`<p>Meta principal: <b>${esc(mp.nome)}</b></p><div class="track" style="--c:var(--green)"><i style="width:${Math.min(100,mp.guardado/mp.alvo*100)}%"></i></div><p class="hint">${brl(mp.guardado)} de ${brl(mp.alvo)}</p>`;
  const ult=gs.sort((a,b)=>b.criado-a.criado).slice(0,4);
@@ -543,7 +604,7 @@ function render(){
  if(!ag)ag='<p class="empty">Comece registrando seu primeiro gasto do dia ao lado, ou coloque um desejo na lista de espera.</p>';
  $('#agora').innerHTML=ag;
 
- renderGastos();renderFixos();renderEntradas();renderBalanco();renderEspera(esp,ds);renderMetas(ms,desis);renderRev(gs,revs);renderPadroes(gs,ds);
+ renderGastos();renderFixos();renderLimites();renderEntradas();renderBalanco();renderEspera(esp,ds);renderMetas(ms,desis);renderRev(gs,revs);renderPadroes(gs,ds);
  const c=cfg();if(document.activeElement?.closest('#fHora,#fOrc')==null){$('#aRenda').value=c.renda||'';$('#aHoras').value=c.horas||'';$('#aHora').value=c.hora||'';$('#aOrc').value=c.orc||''}
  const h=horaValor();$('#horaAtual').textContent=h?`Sua hora vale ${brl(h)}.`:'';
  {const b=cfg().backup;$('#ondeSalva').textContent='Seus dados ficam só neste celular, mesmo sem internet. Faça um backup de vez em quando e guarde o arquivo (no Drive ou mandando para você mesma), para não perder nada se trocar de aparelho ou limpar o navegador. '+(b?'Último backup: '+new Date(b).toLocaleDateString('pt-BR')+'.':'Nenhum backup feito ainda.')}
