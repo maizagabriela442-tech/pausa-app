@@ -118,6 +118,7 @@ dialog::backdrop{background:#0008}
     <div class="row">
      <div><label for="rValor">Valor (R$)</label><input id="rValor" inputmode="decimal" required placeholder="0,00"></div>
      <div><label for="rCat">Categoria</label><select id="rCat"></select></div>
+     <div><label for="rPag">Pagamento</label><select id="rPag"><option>Pix</option><option>Débito</option><option>Crédito</option><option>Dinheiro</option><option>Boleto</option></select></div>
     </div>
     <label for="rDesc">O que foi?</label><input id="rDesc" placeholder="Ex.: almoço, ônibus, farmácia">
     <div class="ins" id="rAlerta" hidden style="border-color:var(--amber)"></div>
@@ -410,7 +411,7 @@ function loadLocal(){try{S=JSON.parse(localStorage.getItem(LK)||'{}')||{}}catch(
 function saveLocal(){try{localStorage.setItem(LK,JSON.stringify(S))}catch(e){}}
 function put(it){S[it.id]=it;saveLocal();window.Nuvem&&Nuvem.set(it);render()}
 function del(id){const old=S[id];delete S[id];saveLocal();window.Nuvem&&Nuvem.del(id);render();return old}
-const all=t=>Object.values(S).filter(x=>x.t===t);
+const all=t=>Object.values(S).filter(x=>x.t===t).map(x=>x.t==='g'&&!(+x.valor>0)?Object.assign({},x,{valor:0,semValor:true}):x);
 const cfg=()=>S.config||{id:'config',t:'c'};
 function setSync(t){$('#sync').textContent=t}
 
@@ -464,7 +465,7 @@ function alertaForm(catSel,valSel,box){const cat=$(catSel).value,v=num($(valSel)
 function notificar(t,c){try{if(window.Notification&&Notification.permission==='granted'&&navigator.serviceWorker)navigator.serviceWorker.ready.then(r=>r.showNotification(t,{body:c,icon:'icon-192.png',tag:'pausa-limite'})).catch(()=>{})}catch(e){}}
 function avisoLimite(g){const [p0,p1]=periodo('m');const ls=all('l').filter(l=>entra(l,g));const msgs=[];
  ls.forEach(l=>{const u=usoLimite(l);if(g.data<u.i||g.data>u.f)return;const nome=l.cat===TODAS?'saídas variáveis':l.cat.toLowerCase();
-  let m=`Hoje você gastou ${brl(u.hj)} com ${nome}. `;
+  const noDia=all('g').filter(x=>x.data===g.data&&entra(l,x)).reduce((s,x)=>s+x.valor,0);let m=(g.data===hoje()?`Hoje você gastou ${brl(noDia)}`:`Em ${new Date(parseD(g.data)).toLocaleDateString('pt-BR')} você gastou ${brl(noDia)}`)+` com ${nome}. `;
   if(u.resta>=0)m+=`Ainda tem ${brl(u.resta)} para usar ${perTxt(l)}`+(u.dias>1?` (cerca de ${brl(u.porDia)} por dia).`:'.');else m+=`Você passou ${brl(-u.resta)} do limite de ${brl(l.valor)} ${perTxt(l)}.`;
   const nivel=u.pct>=100?2:u.pct>=80?1:0;msgs.push({m,nivel,l,u,r:reflexao(l,u,nivel)})});
  if(!msgs.length)return;msgs.sort((a,b)=>b.nivel-a.nivel);const top=msgs[0];
@@ -472,7 +473,7 @@ function avisoLimite(g){const [p0,p1]=periodo('m');const ls=all('l').filter(l=>e
  abrir(`<h2 style="color:${top.nivel===2?'var(--red)':top.nivel===1?'#b07b00':'var(--green)'}">${tit}</h2>${msgs.map(x=>`<p>${esc(x.m)}</p><div class="track" style="--c:${x.nivel===2?'var(--red)':x.nivel===1?'var(--amber)':'var(--green)'}"><i style="width:${Math.min(100,x.u.pct)}%"></i></div><p class="hint">${brl(x.u.usado)} de ${brl(x.l.valor)} ${perTxt(x.l)}</p>${x.r?`<p class="big" style="border-left:6px solid ${x.nivel===2?'var(--red)':'var(--amber)'};padding-left:12px">${esc(x.r)}</p>`:''}`).join('')}<div class="acts"><button class="pri" id="limOk">Entendi</button></div>`,()=>{$('#limOk').onclick=fechar});
  if(top.nivel)notificar(tit,top.r||top.m)}
 $('#fRapido').addEventListener('submit',e=>{e.preventDefault();const v=num($('#rValor').value);if(v<=0)return toast('Informe um valor');
- novoGasto({valor:v,cat:$('#rCat').value,desc:$('#rDesc').value.trim()});e.target.reset();toast('Gasto de '+brl(v)+' registrado')});
+ novoGasto({valor:v,cat:$('#rCat').value,pag:$('#rPag').value,desc:$('#rDesc').value.trim()});const pg=$('#rPag').value;e.target.reset();$('#rPag').value=pg;toast('Gasto de '+brl(v)+' registrado')});
 $('#rParaEspera').onclick=()=>{$('#dPreco').value=$('#rValor').value;$('#dNome').value=$('#rDesc').value;$('#dCat').value=$('#rCat').value;$('#fRapido').reset();location.hash='espera';atualizaDesejo();$('#dNome').focus()};
 
 const addMes=(s,k)=>{const [y,m,d]=s.split('-').map(Number);const ult=new Date(y,m-1+k+1,0).getDate();const x=new Date(y,m-1+k,Math.min(d,ult));return ymd(x)};
@@ -486,7 +487,7 @@ $('#fGasto').addEventListener('submit',e=>{e.preventDefault();const v=num($('#gV
  if($('#gParc').checked){const n=Math.max(2,Math.min(72,parseInt($('#gN').value)||2)),{tot,a}=parcelas(v,n,$('#gModo').value),gr=uid(),p0=addMes(base.data,+$('#gPrim').value),nome=base.desc||base.cat;
   a.forEach((x,i)=>novoGasto(Object.assign({},base,{valor:x,data:addMes(p0,i),desc:`${nome} (${i+1}/${n})`,parc:{g:gr,i:i+1,n,tot,compra:base.data}}),i>0));
   toast(`Compra de ${brl(tot)} lançada em ${n}x de ${brl(a[0])}`)}
- else{novoGasto(base);toast('Saída de '+brl(v)+' salva')}
+ else{novoGasto(Object.assign({valor:v},base));toast('Saída de '+brl(v)+' salva')}
  const d=$('#gData').value;e.target.reset();infoParc.mexeu=false;$('#gData').value=d;infoParc()});
 $('#fMes').addEventListener('input',renderGastos);$('#fMesE').addEventListener('input',render);$('#fMesB').addEventListener('input',render);
 $('#lCat').innerHTML=opts([TODAS].concat(CATS),'Alimentação');
@@ -541,6 +542,7 @@ document.body.addEventListener('click',e=>{const b=e.target.closest('[data-a]');
  if(a==='delf'){const old=del(id);toast('Gasto fixo apagado',()=>put(old))}
  if(a==='editl'){$('#lId').value=id;$('#lCat').value=it.cat;$('#lValor').value=String(it.valor).replace('.',',');$('#lPer').value=it.per;$('#lTit').textContent='Editar limite';$('#lSalvar').textContent='Salvar';$('#lCancel').hidden=false;$('#lValor').focus()}
  if(a==='dell'){const old=del(id);toast('Limite apagado',()=>put(old))}
+ if(a==='fixval'){abrir(`<h2>Qual foi o valor?</h2><p>${esc(it.desc||it.cat)} · ${new Date(parseD(it.data)).toLocaleDateString('pt-BR')}</p><label for='fvV'>Valor (R$)</label><input id='fvV' inputmode='decimal'><div class='acts'><button class='pri' id='fvOk'>Salvar</button><button id='fvX'>Cancelar</button></div>`,()=>{$('#fvOk').onclick=()=>{const v=num($('#fvV').value);if(v<=0)return toast('Informe o valor');put(Object.assign({},it,{valor:v}));fechar();toast('Valor salvo')};$('#fvX').onclick=fechar;setTimeout(()=>$('#fvV').focus(),50)})}
  if(a==='delg'){if(it&&it.parc){const g=it.parc.g,fut=all('g').filter(x=>x.parc&&x.parc.g===g);
    abrir(`<h2>Apagar parcela</h2><p>${esc(it.desc)}</p><p class="hint">Esta compra tem ${fut.length} parcela${fut.length>1?'s':''} lançada${fut.length>1?'s':''}.</p><div class="acts"><button class="no" id="pa1">Só esta</button><button class="no" id="pa2">Esta e as próximas</button><button class="no" id="pa3">A compra inteira</button><button id="paX">Cancelar</button></div>`,()=>{
     const go=l=>{const olds=l.map(x=>del(x.id));fechar();toast(olds.length+(olds.length>1?' parcelas apagadas':' parcela apagada'),()=>olds.forEach(put))};
@@ -642,7 +644,7 @@ function render(){
  {const b=cfg().backup;$('#ondeSalva').textContent=COM_LOGIN?'Tudo o que você registra fica guardado na sua conta. Entre com o mesmo e-mail e senha em qualquer celular ou computador para ver seus dados. Sem internet, o app continua funcionando e envia o que faltar quando a conexão voltar. O backup é opcional. '+(b?'Último backup: '+new Date(b).toLocaleDateString('pt-BR')+'.':''):'Seus dados ficam só neste celular, mesmo sem internet. Faça um backup de vez em quando e guarde o arquivo (no Drive ou mandando para você mesma), para não perder nada se trocar de aparelho ou limpar o navegador. '+(b?'Último backup: '+new Date(b).toLocaleDateString('pt-BR')+'.':'Nenhum backup feito ainda.')}
  atualizaDesejo();
 }
-function liGasto(g){return `<li><div class="g"><b>${esc(g.desc||g.cat)}</b><small><span class="tag">${esc(g.cat)}</span>${esc(g.pag||'')}${g.humor?' · '+esc(g.humor.toLowerCase()):''}${g.origem?' · da lista de espera':''}${g.fixo?' · fixo':''}${g.parc?' · parcela '+g.parc.i+' de '+g.parc.n+' (total '+brl(g.parc.tot)+')':''}</small></div><span class="val">${brl(g.valor)}</span><button class="sm" data-a="delg" data-id="${esc(g.id)}" aria-label="Apagar">×</button></li>`}
+function liGasto(g){return `<li><div class="g"><b>${esc(g.desc||g.cat)}</b>${g.semValor?` <button class="sm no" data-a="fixval" data-id="${esc(g.id)}">Informar valor</button>`:''}<small><span class="tag">${esc(g.cat)}</span>${esc(g.pag||'')}${g.humor?' · '+esc(g.humor.toLowerCase()):''}${g.origem?' · da lista de espera':''}${g.fixo?' · fixo':''}${g.parc?' · parcela '+g.parc.i+' de '+g.parc.n+' (total '+brl(g.parc.tot)+')':''}</small></div><span class="val">${brl(g.valor)}</span><button class="sm" data-a="delg" data-id="${esc(g.id)}" aria-label="Apagar">×</button></li>`}
 function renderGastos(){
  const m=$('#fMes').value||mesAtual(),q=$('#fBusca').value.trim().toLowerCase();
  const gs=all('g').filter(g=>g.data.startsWith(m)&&(!q||(g.desc+' '+g.cat).toLowerCase().includes(q))).sort((a,b)=>a.data===b.data?b.criado-a.criado:a.data<b.data?1:-1);
@@ -728,6 +730,8 @@ window.App={
  limparLegado(){try{localStorage.removeItem(LEG)}catch(e){}},
  abrir,fechar,toast,setSync,esc
 };
+{let dia=hoje();const virou=()=>{const d=hoje();if(d===dia)return;const m0=dia.slice(0,7),m1=d.slice(0,7);['#gData','#eData'].forEach(s=>{if($(s).value===dia)$(s).value=d});['#fMes','#fMesE','#fMesB','#fMesF'].forEach(s=>{if($(s)&&$(s).value===m0)$(s).value=m1});dia=d;render()};
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)virou()});addEventListener('focus',virou);setInterval(virou,60000)}
 setInterval(()=>{if(!dlg.open&&!document.activeElement?.matches('input,textarea,select'))render()},60000);
 
 if('serviceWorker' in navigator){
