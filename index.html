@@ -15,7 +15,13 @@
 <meta name="description" content="Aplicativo pessoal de controle de gastos diários com uma lista de espera para desejos de compra. A pessoa registra cada gasto, os gastos fixos com vencimento, e cada entrada de dinheiro por fonte, compara o que entra com o que sai, coloca vontades de compra em pausa por 24 horas, 7 ou 30 dias, vê o preço em horas de trabalho, responde perguntas antes de comprar e acompanha metas, dinheiro economizado e revisões pós-compra. Visual limpo em branco com linhas coloridas, parecido com um app de orçamento ou diário financeiro.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap" rel="stylesheet">
+<script>try{const t=localStorage.getItem("pausa-tema"),d=document.documentElement;if(t==="light"||t==="dark")d.dataset.theme=t;else if(t){d.dataset.theme="light";d.dataset.pastel=t}}catch(e){}</script>
 <style>
+:root[data-pastel=rosa]{--bg:#fff5f8;--card:#ffe4ec;--line:#f3c9d8;--blue:#c9577f;--ink:#3a2a30;--mut:#7a5f68}
+:root[data-pastel=lilas]{--bg:#f8f5ff;--card:#ece4ff;--line:#dacdf5;--blue:#7c62c4;--ink:#2f2a3a;--mut:#6c6380}
+:root[data-pastel=menta]{--bg:#f2fbf6;--card:#dcf3e7;--line:#c2e6d3;--blue:#2f8f6f;--ink:#22332c;--mut:#5a7067}
+:root[data-pastel=azul]{--bg:#f3f8ff;--card:#e0ecfb;--line:#c8daf2;--blue:#4a7fc8;--ink:#25303d;--mut:#5f6d7e}
+:root[data-pastel=pessego]{--bg:#fff8f2;--card:#ffe8d6;--line:#f3d3bb;--blue:#cf7444;--ink:#3a2e27;--mut:#7a685c}
 #login{position:fixed;inset:0;z-index:20;background:var(--bg);display:grid;place-items:center;padding:16px;overflow:auto;border-top:8px solid var(--blue)}#login[hidden]{display:none}.lbox{width:min(420px,100%)}.lbox h1{margin-bottom:4px}
 :root{color-scheme:light dark;--bg:light-dark(#ffffff,#0e1116);--ink:light-dark(#111418,#eef1f5);--mut:light-dark(#5b6470,#9aa4b2);--line:light-dark(#e4e7ec,#262c36);--card:light-dark(#f6f7f9,#161b23);--red:#e6261f;--blue:light-dark(#0a5cff,#4d8bff);--amber:#ffb400;--green:#00a05a}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
@@ -89,7 +95,7 @@ dialog::backdrop{background:#0008}
  <div class="wrap">
   <div class="top">
    <div><h1>Pausa</h1><p>Anote o que entra e o que sai. Espere antes de cada desejo.</p></div>
-   <span class="sync" id="sync">Salvo neste celular · funciona sem internet</span>
+   <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><label for="temaSel" style="margin:0;font-size:13px">Fundo</label><select id="temaSel" style="width:auto;min-height:36px;padding:4px 8px;font-size:14px"><option value="">Automático</option><option value="light">Claro</option><option value="dark">Escuro</option><option value="rosa">Rosa pastel</option><option value="lilas">Lilás pastel</option><option value="menta">Verde menta</option><option value="azul">Azul bebê</option><option value="pessego">Pêssego</option></select><span class="sync" id="sync">Salvo neste celular · funciona sem internet</span></div>
   </div>
   <nav id="nav" aria-label="Seções">
    <button data-v="inicio">Início</button>
@@ -721,6 +727,9 @@ function renderPadroes(gs,ds){
 }
 
 /* ---------- início ---------- */
+{const nome={'':'automático',light:'claro',dark:'escuro',rosa:'rosa pastel',lilas:'lilás pastel',menta:'verde menta',azul:'azul bebê',pessego:'pêssego'},cor={rosa:'#c9577f',lilas:'#7c62c4',menta:'#2f8f6f',azul:'#4a7fc8',pessego:'#cf7444'};let t='';try{t=localStorage.getItem('pausa-tema')||''}catch(e){}if(!(t in nome))t='';
+ const ap=()=>{const d=document.documentElement;delete d.dataset.pastel;if(!t)delete d.dataset.theme;else if(t==='light'||t==='dark')d.dataset.theme=t;else{d.dataset.theme='light';d.dataset.pastel=t}$('#temaSel').value=t;const m=document.querySelector('meta[name=theme-color]');if(m)m.content=t==='dark'?'#0e1116':cor[t]||'#0a5cff'};ap();
+ $('#temaSel').addEventListener('change',e=>{t=e.target.value;try{t?localStorage.setItem('pausa-tema',t):localStorage.removeItem('pausa-tema')}catch(err){}ap();toast('Fundo '+nome[t]+(t?'':' (segue o celular)'))})}
 if(!COM_LOGIN)loadLocal();show(location.hash.slice(1));render();
 window.App={
  entrar(uid,email){LK='pausa-u-'+uid;loadLocal();$('#quem').textContent=email;$('#contaBox').hidden=false;setSync('Conta: '+email);render()},
