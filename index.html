@@ -116,6 +116,7 @@ dialog::backdrop{background:#0008}
 <main class="wrap">
 
 <section id="v-inicio">
+ <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:8px"><h2 style="margin:0">Resumo</h2><button type="button" class="sm" id="olho" aria-pressed="false" style="display:flex;gap:8px;align-items:center"></button></div>
  <div class="stats" id="stInicio"></div>
  <div class="grid">
   <div class="box">
@@ -397,7 +398,8 @@ const HUMOR=['Tranquila','Feliz','Entediada','Cansada','Triste','Ansiosa','Estre
 const PERG=[['p1','Eu preciso disso ou só quero agora?',['Preciso','Só quero']],['p2','Já tenho algo parecido?',['Não','Sim']],['p3','Vou usar daqui a 3 meses?',['Sim','Não sei','Não']],['p4','Estou comprando por tédio, tristeza ou ansiedade?',['Não','Talvez','Sim']]];
 const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const brl=n=>(+n||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+let OCULTO=false;try{OCULTO=localStorage.getItem('pausa-oculto')==='1'}catch(e){}
+const brl=n=>OCULTO?'R$ ••••':(+n||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
 const num=s=>{s=String(s||'').trim().replace(/\s|R\$/g,'');if(s.includes(','))s=s.replace(/\./g,'').replace(',','.');const n=parseFloat(s);return isFinite(n)?n:0};
 const pad=n=>String(n).padStart(2,'0');
 const ymd=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
@@ -730,7 +732,10 @@ function renderPadroes(gs,ds){
 {const nome={'':'automático',light:'claro',dark:'escuro',rosa:'rosa pastel',lilas:'lilás pastel',menta:'verde menta',azul:'azul bebê',pessego:'pêssego'},cor={rosa:'#c9577f',lilas:'#7c62c4',menta:'#2f8f6f',azul:'#4a7fc8',pessego:'#cf7444'};let t='';try{t=localStorage.getItem('pausa-tema')||''}catch(e){}if(!(t in nome))t='';
  const ap=()=>{const d=document.documentElement;delete d.dataset.pastel;if(!t)delete d.dataset.theme;else if(t==='light'||t==='dark')d.dataset.theme=t;else{d.dataset.theme='light';d.dataset.pastel=t}$('#temaSel').value=t;const m=document.querySelector('meta[name=theme-color]');if(m)m.content=t==='dark'?'#0e1116':cor[t]||'#0a5cff'};ap();
  $('#temaSel').addEventListener('change',e=>{t=e.target.value;try{t?localStorage.setItem('pausa-tema',t):localStorage.removeItem('pausa-tema')}catch(err){}ap();toast('Fundo '+nome[t]+(t?'':' (segue o celular)'))})}
-if(!COM_LOGIN)loadLocal();show(location.hash.slice(1));render();
+if(!COM_LOGIN){const olhoA='<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>',olhoF='<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 5.1A10.8 10.8 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4.2M6.6 6.6C3.7 8.5 2 12 2 12s3.6 7 10 7a10 10 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>';
+ const ap=()=>{const b=$('#olho');b.innerHTML=(OCULTO?olhoF+'<span>Mostrar valores</span>':olhoA+'<span>Ocultar valores</span>');b.setAttribute('aria-pressed',OCULTO)};ap();
+ $('#olho').onclick=()=>{OCULTO=!OCULTO;try{localStorage.setItem('pausa-oculto',OCULTO?'1':'0')}catch(e){}ap();render()}}
+loadLocal();show(location.hash.slice(1));render();
 window.App={
  entrar(uid,email){LK='pausa-u-'+uid;loadLocal();$('#quem').textContent=email;$('#contaBox').hidden=false;setSync('Conta: '+email);render()},
  sair(){S={};LK=LEG;$('#contaBox').hidden=true;render()},
