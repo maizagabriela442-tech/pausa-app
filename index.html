@@ -118,6 +118,7 @@ dialog::backdrop{background:#0008}
      <div><label for="rCat">Categoria</label><select id="rCat"></select></div>
     </div>
     <label for="rDesc">O que foi?</label><input id="rDesc" placeholder="Ex.: almoço, ônibus, farmácia">
+    <div class="ins" id="rAlerta" hidden style="border-color:var(--amber)"></div>
     <div class="acts"><button class="pri">Registrar gasto</button><button type="button" id="rParaEspera">É um desejo, quero esperar</button></div>
    </form>
   </div>
@@ -143,6 +144,7 @@ dialog::backdrop{background:#0008}
      <div><label for="gPag">Pagamento</label><select id="gPag"><option>Pix</option><option>Débito</option><option>Crédito</option><option>Dinheiro</option><option>Boleto</option></select></div>
     </div>
     <label for="gDesc">Descrição</label><input id="gDesc" placeholder="Ex.: mercado da semana">
+    <div class="ins" id="gAlerta" hidden style="border-color:var(--amber);margin-top:10px"></div>
     <div class="row" style="margin-top:10px">
      <div><label for="gHumor">Como você estava?</label><select id="gHumor"></select></div>
      <div><label for="gTipo">Tipo</label><select id="gTipo"><option value="n">Necessário</option><option value="v">Vontade</option></select></div>
@@ -429,16 +431,29 @@ const entra=(l,g)=>l.cat===TODAS?!g.fixo:g.cat===l.cat;
 function usoLimite(l){const [i,f]=periodo(l.per),gs=all('g').filter(g=>g.data>=i&&g.data<=f&&entra(l,g));const usado=gs.reduce((s,g)=>s+g.valor,0),hj=gs.filter(g=>g.data===hoje()).reduce((s,g)=>s+g.valor,0);
  const dias=Math.max(1,Math.round((parseD(f)-parseD(hoje()))/DIA)+1),resta=l.valor-usado;return {i,f,usado,hj,resta,dias,pct:usado/l.valor*100,porDia:resta>0?resta/dias:0}}
 const perTxt=l=>l.per==='m'?'este mês':'esta semana';
+const fimTxt=(l,u)=>u.dias<=1?(l.per==='m'?'o mês acaba hoje':'a semana acaba hoje'):`ainda faltam ${u.dias} dias para ${l.per==='m'?'o mês':'a semana'} acabar`;
+const pick=a=>a[Math.floor(Math.random()*a.length)];
+function reflexao(l,u,nivel){const f=fimTxt(l,u);
+ if(nivel===2)return pick([`Você realmente precisava disso? O limite já passou e ${f}.`,`Pare um instante: ${f} e o dinheiro separado para isso já acabou. A próxima compra pode esperar?`,`Esse gasto foi necessidade ou impulso? Daqui para frente, cada real aqui sai de outro lugar, talvez da sua meta.`,`Antes da próxima compra, coloque na lista de espera e veja se a vontade passa. ${f[0].toUpperCase()+f.slice(1)}.`]);
+ if(nivel===1)return pick([`Você realmente precisa fazer o próximo gasto? Restam ${brl(u.resta)} e ${f}.`,`Pense bem antes da próxima compra: ${f} e sobrou pouco do que você separou.`,`É necessidade ou vontade do momento? Se puder esperar, coloque na lista de espera.`,`Com ${brl(u.resta)} para ${u.dias} dias, dá cerca de ${brl(u.porDia)} por dia. Vale a pena gastar agora?`]);
+ if(u.pct>=50)return pick([`Metade do limite já foi, e ${f}. Vá com calma.`,`Você está no caminho. Só confirme que cada compra é mesmo necessária.`]);return ''}
+function alertaForm(catSel,valSel,box){const cat=$(catSel).value,v=num($(valSel).value),b=$(box);const ls=all('l').filter(l=>entra(l,{cat,fixo:false}));let t='';
+ ls.forEach(l=>{const u=usoLimite(l),dep=u.usado+v,pc=dep/l.valor*100;if(t||pc<80)return;const nome=l.cat===TODAS?'saídas variáveis':l.cat.toLowerCase();
+  t=`<b>${pc>=100?(u.resta<=0?`O limite de ${esc(nome)} já passou.`:`Com esta compra você passa do limite de ${esc(nome)}.`):`Com esta compra você chega a ${Math.round(pc)}% do limite de ${esc(nome)}.`}</b> ${esc(pc>=100?pick([`Você realmente precisa disso agora? ${fimTxt(l,u)[0].toUpperCase()+fimTxt(l,u).slice(1)}.`,'É necessidade ou impulso? Se for vontade, coloque na lista de espera.']):`Pense bem: ${fimTxt(l,u)}.`)}`});
+ b.hidden=!t;if(t&&box==='#rAlerta')t+=' <a href="#espera" id="rAlertaEsp">Colocar na lista de espera</a>';b.innerHTML=t;const a=$('#rAlertaEsp');if(a)a.onclick=e=>{e.preventDefault();$('#rParaEspera').click()}}
+['#rCat','#rValor'].forEach(s=>$(s).addEventListener('input',()=>alertaForm('#rCat','#rValor','#rAlerta')));
+['#gCat','#gValor'].forEach(s=>$(s).addEventListener('input',()=>alertaForm('#gCat','#gValor','#gAlerta')));
+['#fRapido','#fGasto'].forEach(s=>$(s).addEventListener('submit',()=>setTimeout(()=>{$('#rAlerta').hidden=true;$('#gAlerta').hidden=true},0)));
 function notificar(t,c){try{if(window.Notification&&Notification.permission==='granted'&&navigator.serviceWorker)navigator.serviceWorker.ready.then(r=>r.showNotification(t,{body:c,icon:'icon-192.png',tag:'pausa-limite'})).catch(()=>{})}catch(e){}}
 function avisoLimite(g){const [p0,p1]=periodo('m');const ls=all('l').filter(l=>entra(l,g));const msgs=[];
  ls.forEach(l=>{const u=usoLimite(l);if(g.data<u.i||g.data>u.f)return;const nome=l.cat===TODAS?'saídas variáveis':l.cat.toLowerCase();
   let m=`Hoje você gastou ${brl(u.hj)} com ${nome}. `;
   if(u.resta>=0)m+=`Ainda tem ${brl(u.resta)} para usar ${perTxt(l)}`+(u.dias>1?` (cerca de ${brl(u.porDia)} por dia).`:'.');else m+=`Você passou ${brl(-u.resta)} do limite de ${brl(l.valor)} ${perTxt(l)}.`;
-  const nivel=u.pct>=100?2:u.pct>=80?1:0;msgs.push({m,nivel,l,u})});
+  const nivel=u.pct>=100?2:u.pct>=80?1:0;msgs.push({m,nivel,l,u,r:reflexao(l,u,nivel)})});
  if(!msgs.length)return;msgs.sort((a,b)=>b.nivel-a.nivel);const top=msgs[0];
  const tit=top.nivel===2?'Limite ultrapassado':top.nivel===1?`Atenção: ${Math.round(top.u.pct)}% do limite usado`:'Limite em dia';
- abrir(`<h2 style="color:${top.nivel===2?'var(--red)':top.nivel===1?'#b07b00':'var(--green)'}">${tit}</h2>${msgs.map(x=>`<p>${esc(x.m)}</p><div class="track" style="--c:${x.nivel===2?'var(--red)':x.nivel===1?'var(--amber)':'var(--green)'}"><i style="width:${Math.min(100,x.u.pct)}%"></i></div><p class="hint">${brl(x.u.usado)} de ${brl(x.l.valor)} ${perTxt(x.l)}</p>`).join('')}<div class="acts"><button class="pri" id="limOk">Entendi</button></div>`,()=>{$('#limOk').onclick=fechar});
- if(top.nivel)notificar(tit,top.m)}
+ abrir(`<h2 style="color:${top.nivel===2?'var(--red)':top.nivel===1?'#b07b00':'var(--green)'}">${tit}</h2>${msgs.map(x=>`<p>${esc(x.m)}</p><div class="track" style="--c:${x.nivel===2?'var(--red)':x.nivel===1?'var(--amber)':'var(--green)'}"><i style="width:${Math.min(100,x.u.pct)}%"></i></div><p class="hint">${brl(x.u.usado)} de ${brl(x.l.valor)} ${perTxt(x.l)}</p>${x.r?`<p class="big" style="border-left:6px solid ${x.nivel===2?'var(--red)':'var(--amber)'};padding-left:12px">${esc(x.r)}</p>`:''}`).join('')}<div class="acts"><button class="pri" id="limOk">Entendi</button></div>`,()=>{$('#limOk').onclick=fechar});
+ if(top.nivel)notificar(tit,top.r||top.m)}
 $('#fRapido').addEventListener('submit',e=>{e.preventDefault();const v=num($('#rValor').value);if(v<=0)return toast('Informe um valor');
  novoGasto({valor:v,cat:$('#rCat').value,desc:$('#rDesc').value.trim()});e.target.reset();toast('Gasto de '+brl(v)+' registrado')});
 $('#rParaEspera').onclick=()=>{$('#dPreco').value=$('#rValor').value;$('#dNome').value=$('#rDesc').value;$('#dCat').value=$('#rCat').value;$('#fRapido').reset();location.hash='espera';atualizaDesejo();$('#dNome').focus()};
