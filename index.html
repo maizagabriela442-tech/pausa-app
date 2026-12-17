@@ -41,7 +41,7 @@ nav button{flex:none;border-color:var(--line);font-size:15px}
 nav button[aria-current=true]{background:var(--ink);border-color:var(--ink);color:var(--bg)}
 nav .dot{display:inline-block;min-width:20px;height:20px;border-radius:10px;background:var(--red);color:#fff;font-size:12px;line-height:20px;margin-left:6px;padding:0 5px}
 main{padding:16px 0 64px}
-section[hidden]{display:none}
+section[hidden],#novaVersao[hidden]{display:none!important}
 .grid{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr))}
 .box{background:var(--card);border-radius:16px;padding:18px}
 .stats{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));margin-bottom:16px}
@@ -338,6 +338,7 @@ dialog::backdrop{background:#0008}
 
 <dialog id="dlg"><div id="dlgBody"></div></dialog>
 <div class="toast" id="toast" role="status"></div>
+<div id="novaVersao" role="alert" hidden style="position:fixed;left:12px;right:12px;top:12px;z-index:10;max-width:520px;margin:0 auto;background:var(--blue);color:#fff;border-radius:14px;padding:12px 14px;display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;box-shadow:0 6px 24px #0004"><b>Nova versão disponível</b><button id="atualizarJa" style="border-color:#fff;color:#fff">Toque para atualizar</button></div>
 
 <script>
 {
@@ -628,7 +629,17 @@ function renderPadroes(gs,ds){
 loadLocal();show(location.hash.slice(1));render();
 setInterval(()=>{if(!dlg.open&&!document.activeElement?.matches('input,textarea,select'))render()},60000);
 
-if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+if('serviceWorker' in navigator){
+ let recarregando=false;
+ navigator.serviceWorker.addEventListener('controllerchange',()=>{if(recarregando)return;recarregando=true;location.reload()});
+ const avisar=w=>{if(!navigator.serviceWorker.controller)return;const b=$('#novaVersao');b.hidden=false;$('#atualizarJa').onclick=()=>{$('#atualizarJa').textContent='Atualizando…';w.postMessage('atualizar')}};
+ navigator.serviceWorker.register('sw.js').then(reg=>{
+  if(reg.waiting)avisar(reg.waiting);
+  reg.addEventListener('updatefound',()=>{const w=reg.installing;w&&w.addEventListener('statechange',()=>{if(w.state==='installed')avisar(w)})});
+  const checar=()=>{if(navigator.onLine)reg.update().catch(()=>{})};
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)checar()});setInterval(checar,30*60e3);
+ }).catch(()=>{});
+}
 try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
 $('#exportar').onclick=()=>{const b=new Blob([JSON.stringify({app:'pausa',versao:1,em:new Date().toISOString(),dados:S},null,1)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='pausa-backup-'+hoje()+'.json';document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000);put(Object.assign({},cfg(),{backup:Date.now()}));toast('Backup salvo nos downloads')};
 $('#importar').onclick=()=>$('#arq').click();
