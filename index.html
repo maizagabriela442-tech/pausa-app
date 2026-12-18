@@ -210,7 +210,12 @@ dialog::backdrop{background:#0008}
      <div><label for="xCat">Categoria</label><select id="xCat"></select></div>
      <div><label for="xPag">Pagamento</label><select id="xPag"><option>Pix</option><option>Débito automático</option><option>Boleto</option><option>Crédito</option><option>Débito</option><option>Dinheiro</option></select></div>
     </div>
+    <div class="row">
+     <div><label for="xIni">Fixo a partir de</label><input id="xIni" type="month" required></div>
+     <div><label for="xFim">Até (deixe vazio se não tem fim)</label><input id="xFim" type="month"></div>
+    </div>
     <label style="display:flex;gap:8px;align-items:center;font-size:15px;color:var(--ink)"><input type="checkbox" id="xVar" style="width:auto;min-height:0"> O valor muda todo mês (ex.: luz, água)</label>
+    <label style="display:flex;gap:8px;align-items:center;font-size:15px;color:var(--ink);margin-top:6px"><input type="checkbox" id="xAuto" style="width:auto;min-height:0"> Lançar como pago automaticamente no dia do vencimento (ex.: débito automático)</label>
     <div class="acts"><button class="pri" id="xSalvar">Adicionar</button><button type="button" id="xCancel" hidden>Cancelar edição</button></div>
    </form>
   </div>
@@ -426,7 +431,7 @@ const LEG='pausa-app-v1';let LK=LEG;const COM_LOGIN=!!window.PAUSA_FIREBASE;
 function loadLocal(){try{S=JSON.parse(localStorage.getItem(LK)||'{}')||{}}catch(e){S={}}}
 function saveLocal(){try{localStorage.setItem(LK,JSON.stringify(S))}catch(e){}}
 function put(it){S[it.id]=it;saveLocal();window.Nuvem&&Nuvem.set(it);render()}
-function del(id){const old=S[id];delete S[id];saveLocal();window.Nuvem&&Nuvem.del(id);render();return old}
+function del(id){const old=S[id];delete S[id];saveLocal();window.Nuvem&&Nuvem.del(id);render();if(old&&old.autom&&S[old.fixo]&&!(S[old.fixo].pulados||[]).includes(old.fixoMes))put(Object.assign({},S[old.fixo],{pulados:[...(S[old.fixo].pulados||[]),old.fixoMes]}));return old}
 const all=t=>Object.values(S).filter(x=>x.t===t).map(x=>x.t==='g'&&!(+x.valor>0)?Object.assign({},x,{valor:0,semValor:true}):x);
 const cfg=()=>S.config||{id:'config',t:'c'};
 function setSync(t){$('#sync').textContent=t}
@@ -515,11 +520,12 @@ $('#fLim').addEventListener('submit',e=>{e.preventDefault();const v=num($('#lVal
 if(window.Notification&&'serviceWorker' in navigator&&typeof navigator.serviceWorker.register==='function'&&location.protocol==='https:'&&!/claude/.test(location.hostname)){$('#notifBox').hidden=false;
  const st=()=>$('#notifStatus').textContent=Notification.permission==='granted'?'Notificações do celular ativadas.':Notification.permission==='denied'?'As notificações estão bloqueadas nas configurações do navegador.':'';st();
  $('#notifOn').onclick=async()=>{try{await Notification.requestPermission()}catch(e){}st();if(Notification.permission==='granted')notificar('Avisos ativados','Você vai ser avisada quando chegar perto dos seus limites.')}}$('#fMesF').addEventListener('input',render);
-function limpaFixo(){$('#fFixo').reset();$('#xCat').value='Contas';$('#xId').value='';$('#xSalvar').textContent='Adicionar';$('#fxTit').textContent='Novo gasto fixo';$('#xCancel').hidden=true}
-$('#xCancel').onclick=limpaFixo;$('#xCat').value='Contas';
+function limpaFixo(){$('#fFixo').reset();$('#xCat').value='Contas';$('#xIni').value=mesAtual();$('#xId').value='';$('#xSalvar').textContent='Adicionar';$('#fxTit').textContent='Novo gasto fixo';$('#xCancel').hidden=true}
+$('#xCancel').onclick=limpaFixo;$('#xIni').value=mesAtual();$('#xCat').value='Contas';
 $('#fFixo').addEventListener('submit',e=>{e.preventDefault();const v=num($('#xValor').value),d=Math.min(31,Math.max(1,parseInt($('#xDia').value)||1));if(v<=0)return toast('Informe um valor');
  const id=$('#xId').value,old=id&&S[id]||{id:uid(),t:'f',criado:Date.now(),ativo:true};
- put(Object.assign({},old,{nome:$('#xNome').value.trim(),valor:v,dia:d,cat:$('#xCat').value,pag:$('#xPag').value,varia:$('#xVar').checked}));toast(id?'Gasto fixo atualizado':'Gasto fixo adicionado');limpaFixo()});
+ const ini=$('#xIni').value||mesAtual(),fim=$('#xFim').value||'';if(fim&&fim<ini)return toast('O mês final precisa ser depois do inicial');
+ put(Object.assign({},old,{nome:$('#xNome').value.trim(),valor:v,dia:d,cat:$('#xCat').value,pag:$('#xPag').value,varia:$('#xVar').checked,ini,fim,auto:$('#xAuto').checked}));autoFixos();toast(id?'Gasto fixo atualizado':'Gasto fixo adicionado');limpaFixo()});
 $('#fEntrada').addEventListener('submit',e=>{e.preventDefault();const v=num($('#eValor').value);if(v<=0)return toast('Informe um valor');const f=$('#eFonte').value.trim()||'Outros';
  put({id:uid(),t:'e',valor:v,data:$('#eData').value||hoje(),fonte:f[0].toUpperCase()+f.slice(1),desc:$('#eDesc').value.trim(),criado:Date.now()});const d=$('#eData').value;e.target.reset();$('#eData').value=d;toast('Entrada de '+brl(v)+' salva')});$('#fBusca').addEventListener('input',renderGastos);
 
@@ -553,7 +559,7 @@ document.body.addEventListener('click',e=>{const b=e.target.closest('[data-a]');
  if(a==='dele'){const old=del(id);toast('Entrada apagada',()=>put(old))}
  if(a==='pagar')pagarFixo(it,b.dataset.m);
  if(a==='despagar'){const g=all('g').find(g=>g.fixo===id&&g.fixoMes===b.dataset.m);if(g){const old=del(g.id);toast('Pagamento desfeito',()=>put(old))}}
- if(a==='editf'){$('#xId').value=id;$('#xNome').value=it.nome;$('#xValor').value=String(it.valor).replace('.',',');$('#xDia').value=it.dia;$('#xCat').value=it.cat;$('#xPag').value=it.pag;$('#xVar').checked=!!it.varia;$('#xSalvar').textContent='Salvar';$('#fxTit').textContent='Editar gasto fixo';$('#xCancel').hidden=false;$('#xNome').focus()}
+ if(a==='editf'){$('#xId').value=id;$('#xNome').value=it.nome;$('#xValor').value=String(it.valor).replace('.',',');$('#xDia').value=it.dia;$('#xCat').value=it.cat;$('#xPag').value=it.pag;$('#xVar').checked=!!it.varia;$('#xIni').value=fxIni(it);$('#xFim').value=it.fim||'';$('#xAuto').checked=!!it.auto;$('#xSalvar').textContent='Salvar';$('#fxTit').textContent='Editar gasto fixo';$('#xCancel').hidden=false;$('#xNome').focus()}
  if(a==='pausef'){put(Object.assign({},it,{ativo:!it.ativo}));toast(it.ativo?'Gasto fixo pausado':'Gasto fixo reativado')}
  if(a==='delf'){const old=del(id);toast('Gasto fixo apagado',()=>put(old))}
  if(a==='editl'){$('#lId').value=id;$('#lCat').value=it.cat;$('#lValor').value=String(it.valor).replace('.',',');$('#lPer').value=it.per;$('#lTit').textContent='Editar limite';$('#lSalvar').textContent='Salvar';$('#lCancel').hidden=false;$('#lValor').focus()}
@@ -611,7 +617,10 @@ function pagarFixo(f,m){
   $('#pfOk').onclick=()=>{const v=num($('#pfV').value);if(v<=0)return toast('Informe o valor');novoGasto({valor:v,data:$('#pfD').value||hoje(),cat:f.cat,pag:f.pag,desc:f.nome,fixo:f.id,fixoMes:m});
    if(f.varia&&v!==f.valor)put(Object.assign({},S[f.id],{valor:v}));fechar();toast(f.nome+' marcado como pago')};$('#pfX').onclick=fechar})}
 const vence=(f,m)=>{const [y,mm]=m.split('-').map(Number);const ult=new Date(y,mm,0).getDate();return y+'-'+pad(mm)+'-'+pad(Math.min(f.dia,ult))};
-function statusFixos(m){const gs=all('g');return all('f').filter(f=>f.ativo!==false&&ymd(new Date(f.criado)).slice(0,7)<=m).map(f=>{const pg=gs.find(g=>g.fixo===f.id&&g.fixoMes===m),v=vence(f,m);
+const fxIni=f=>f.ini||ymd(new Date(f.criado)).slice(0,7);
+const fxVale=(f,m)=>fxIni(f)<=m&&(!f.fim||m<=f.fim);
+function autoFixos(){if(typeof COM_LOGIN!=='undefined'&&COM_LOGIN&&!window.PAUSA_PRONTO)return;const hj=hoje(),mA=mesAtual(),gs=all('g');all('f').filter(f=>f.auto&&f.ativo!==false).forEach(f=>{let m=fxIni(f);for(let i=0;i<240&&m<=mA;i++){if(fxVale(f,m)&&vence(f,m)<=hj&&!gs.some(g=>g.fixo===f.id&&g.fixoMes===m)&&!S['fx-'+f.id+'-'+m]&&!(f.pulados||[]).includes(m))put({id:'fx-'+f.id+'-'+m,t:'g',criado:Date.now(),data:vence(f,m),valor:f.valor,cat:f.cat,pag:f.pag,desc:f.nome,tipo:'n',fixo:f.id,fixoMes:m,autom:true});m=addMes(m+'-01',1).slice(0,7)}})}
+function statusFixos(m){const gs=all('g');return all('f').filter(f=>f.ativo!==false&&fxVale(f,m)).map(f=>{const pg=gs.find(g=>g.fixo===f.id&&g.fixoMes===m),v=vence(f,m);
  const st=pg?'pago':v<hoje()?'atrasado':(parseD(v)-parseD(hoje()))/DIA<=5?'logo':'aberto';return {f,pg,v,st}}).sort((a,b)=>a.v<b.v?-1:1)}
 function renderLimites(){const ls=all('l').sort((a,b)=>a.criado-b.criado);let alerta=0;
  $('#listaLim').innerHTML=ls.length?ls.map(l=>{const u=usoLimite(l),n=u.pct>=100?2:u.pct>=80?1:0;if(n)alerta++;const cor=n===2?'var(--red)':n===1?'var(--amber)':'var(--green)';
@@ -730,7 +739,7 @@ function renderFixos(){
  const E=all('e').filter(x=>x.data.startsWith(m)).reduce((s,x)=>s+x.valor,0),atr=l.filter(x=>x.st==='atrasado').length;
  $('#stFix').innerHTML=[['--blue',brl(tot),'em gastos fixos em '+nomeMes(m)+(E?` (${Math.round(tot/E*100)}% do que entrou)`:'')],['--green',brl(pago),'já pagos'],['--amber',brl(tot-pago),'ainda a pagar'],['--red',String(atr),atr===1?'conta atrasada':'contas atrasadas']].map(([c,b,s])=>`<div class="stat" style="--c:var(${c})"><b>${b}</b><span>${esc(s)}</span></div>`).join('');
  const cor={pago:'var(--green)',atrasado:'var(--red)',logo:'var(--amber)',aberto:'var(--line)'},txt={pago:'Pago',atrasado:'Atrasado',logo:'Vence em breve',aberto:'A vencer'};
- $('#listaFixos').innerHTML=(l.length?l.map(({f,pg,v,st})=>`<div class="wish" style="border-left-color:${cor[st]}"><div class="hd"><div><h3>${esc(f.nome)}</h3><small class="hint">${esc(f.cat)} · ${esc(f.pag)} · vence ${new Date(parseD(v)).toLocaleDateString('pt-BR')}${f.varia?' · valor variável':''}</small></div><span class="big">${brl(pg?pg.valor:f.valor)}</span></div>
+ $('#listaFixos').innerHTML=(l.length?l.map(({f,pg,v,st})=>`<div class="wish" style="border-left-color:${cor[st]}"><div class="hd"><div><h3>${esc(f.nome)}</h3><small class="hint">${esc(f.cat)} · ${esc(f.pag)} · vence ${new Date(parseD(v)).toLocaleDateString('pt-BR')}${' · '+(f.fim?'de '+esc(nomeMes(fxIni(f)))+' até '+esc(nomeMes(f.fim)):'desde '+esc(nomeMes(fxIni(f))))}${f.auto?' · lança sozinho':''}${f.varia?' · valor variável':''}</small></div><span class="big">${brl(pg?pg.valor:f.valor)}</span></div>
  <p style="margin:6px 0"><span class="tag" style="background:${cor[st]};color:${st==='aberto'?'inherit':'#fff'}">${txt[st]}</span>${pg?` em ${new Date(parseD(pg.data)).toLocaleDateString('pt-BR')}`:''}</p>
  <div class="acts">${pg?`<button class="sm" data-a="despagar" data-id="${esc(f.id)}" data-m="${m}">Desfazer pagamento</button>`:`<button class="ok sm" data-a="pagar" data-id="${esc(f.id)}" data-m="${m}">Marcar como pago</button>`}<button class="sm" data-a="editf" data-id="${esc(f.id)}">Editar</button><button class="sm" data-a="pausef" data-id="${esc(f.id)}">Pausar</button><button class="sm" data-a="delf" data-id="${esc(f.id)}">Apagar</button></div></div>`).join(''):'<p class="empty">Nenhum gasto fixo neste mês. Cadastre aluguel, contas, assinaturas e parcelas ao lado.</p>')
  +(inat.length?'<h3 style="margin-top:16px">Pausados</h3><ul class="list">'+inat.map(f=>`<li><div class="g"><b>${esc(f.nome)}</b><small>${brl(f.valor)} · dia ${f.dia}</small></div><button class="sm" data-a="pausef" data-id="${esc(f.id)}">Reativar</button><button class="sm" data-a="delf" data-id="${esc(f.id)}">Apagar</button></li>`).join('')+'</ul>':'');
@@ -742,7 +751,8 @@ function deposito(m){abrir(`<h2>Guardar em “${esc(m.nome)}”</h2><label for="
 /* ---------- renderização ---------- */
 function bars(rows,cor){const mx=Math.max(1,...rows.map(r=>r[1]));return rows.length?rows.map(([k,v,txt])=>`<div class="bar"><span>${esc(k)}</span><div class="track" style="--c:${cor}"><i style="width:${v/mx*100}%"></i></div><b>${esc(txt??v)}</b></div>`).join(''):'<p class="empty">Ainda sem dados.</p>'}
 
-function render(){
+function render(){if(!render.auto){render.auto=1;setTimeout(()=>{autoFixos();render.auto=0},50)}
+
  const gs=all('g'),ds=all('d'),ms=all('m'),now=Date.now();
  const esp=ds.filter(d=>d.status==='espera'),prontos=esp.filter(d=>d.ate<=now),desis=ds.filter(d=>d.status==='desisti');
  const revs=gs.filter(precisaRev);

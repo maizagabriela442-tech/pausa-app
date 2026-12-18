@@ -66,6 +66,7 @@ if (cfg) {
   F.onAuthStateChanged(auth, user => {
     if (parar) { parar(); parar = null; }
     window.Nuvem = null;
+    window.PAUSA_PRONTO = false;
     if (!user) { A.sair(); setModo('entrar'); gate.hidden = false; return; }
     gate.hidden = true; $('#lgSenha').value = ''; $('#lgSenha2').value = '';
     const uid = user.uid, col = F.collection(db, 'users', uid, 'itens');
@@ -79,7 +80,7 @@ if (cfg) {
       const o = {}; snap.forEach(d => { o[d.id] = d.data(); });
       A.dados(o);
       A.setSync((snap.metadata.hasPendingWrites || snap.metadata.fromCache ? 'Sem conexão: será enviado depois · ' : 'Salvo na conta · ') + (user.email || ''));
-      if (!checou && !snap.metadata.fromCache) { checou = true; migrar(uid, o); }
+      if (!checou && !snap.metadata.fromCache) { checou = true; window.PAUSA_PRONTO = true; A.dados(o); migrar(uid, o); }
     }, () => A.setSync('Não foi possível ler seus dados agora'));
   });
 }
