@@ -83,7 +83,7 @@ section[hidden],#novaVersao[hidden]{display:none!important}
 .empty{color:var(--mut);padding:20px 0}
 .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:12px;font-weight:600;display:none;z-index:9;max-width:90vw}
 .toast button{color:var(--bg);border-color:var(--bg);margin-left:10px;min-height:32px}
-dialog{border:0;border-radius:18px;padding:22px;max-width:min(520px,92vw);background:var(--bg);color:var(--ink)}
+dialog{border:0;border-radius:18px;padding:22px;max-width:min(520px,92vw);max-height:88vh;overflow:auto;}dialog.wide{max-width:min(860px,96vw);width:100%}dialog{background:var(--bg);color:var(--ink)}
 dialog::backdrop{background:#0008}
 .sync{font-size:13px;color:var(--mut)}
 .ins{border-left:6px solid var(--blue);padding:4px 0 4px 12px;margin:10px 0}
@@ -116,6 +116,7 @@ dialog::backdrop{background:#0008}
 <main class="wrap">
 
 <section id="v-inicio">
+ <div class="box" id="semanaBox" style="margin-bottom:16px;border-left:10px solid var(--blue)"></div>
  <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:8px"><h2 style="margin:0">Resumo</h2><button type="button" class="sm" id="olho" aria-pressed="false" style="display:flex;gap:8px;align-items:center"></button></div>
  <div class="stats" id="stInicio"></div>
  <div class="grid">
@@ -144,6 +145,7 @@ dialog::backdrop{background:#0008}
 </section>
 
 <section id="v-gastos" hidden>
+ <div class="box" style="margin-bottom:16px;display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap"><div><h3>Importar extrato do banco</h3><p class="hint" style="margin:4px 0 0">Envie o arquivo OFX ou CSV que o app do banco exporta. Você confere tudo antes de importar.</p></div><button type="button" class="pri" data-imp="1">Enviar extrato</button></div>
  <div class="grid">
   <div class="box">
    <h2>Registrar saída</h2>
@@ -379,6 +381,7 @@ dialog::backdrop{background:#0008}
 
 <dialog id="dlg"><div id="dlgBody"></div></dialog>
 <div class="toast" id="toast" role="status"></div>
+<input type="file" id="arqExt" accept=".ofx,.csv,.txt,text/csv,application/x-ofx" hidden>
 <div id="novaVersao" role="alert" hidden style="position:fixed;left:12px;right:12px;top:12px;z-index:10;max-width:520px;margin:0 auto;background:var(--blue);color:#fff;border-radius:14px;padding:12px 14px;display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;box-shadow:0 6px 24px #0004"><b>Nova versão disponível</b><button id="atualizarJa" style="border-color:#fff;color:#fff">Toque para atualizar</button></div>
 
 <div id="login" hidden>
@@ -598,6 +601,70 @@ function renderLimites(){const ls=all('l').sort((a,b)=>a.criado-b.criado);let al
   <p class="hint">Hoje: ${brl(u.hj)}${u.resta>0&&u.dias>1?` · dá para usar cerca de ${brl(u.porDia)} por dia nos ${u.dias} dias que faltam`:''}</p>
   <div class="acts"><button class="sm" data-a="editl" data-id="${esc(l.id)}">Editar</button><button class="sm" data-a="dell" data-id="${esc(l.id)}">Apagar</button></div></div>`}).join(''):'<p class="empty">Nenhum limite ainda. Separe um valor para alimentação, lazer ou o que quiser controlar.</p>';
  $('#dLim').hidden=!alerta;$('#dLim').textContent=alerta}
+/* ---------- quanto posso gastar na semana ---------- */
+function calcSemana(){const m=mesAtual(),[mi,mf]=periodo('m'),[wi,wf]=periodo('s'),ini=wi<mi?mi:wi,fimS=wf>mf?mf:wf;
+ const E=all('e').filter(x=>x.data.startsWith(m)).reduce((s,x)=>s+x.valor,0);
+ const F=statusFixos(m).reduce((s,x)=>s+(x.pg?x.pg.valor:x.f.valor),0),Gd=+cfg().guardar||0;
+ const vari=all('g').filter(g=>!g.fixo&&g.data.startsWith(m));const antes=vari.filter(g=>g.data<ini).reduce((s,g)=>s+g.valor,0),nesta=vari.filter(g=>g.data>=ini&&g.data<=fimS).reduce((s,g)=>s+g.valor,0);
+ const disp=E-F-Gd-antes,diasR=Math.round((parseD(mf)-parseD(ini))/DIA)+1,diasS=Math.round((parseD(fimS)-parseD(ini))/DIA)+1,diasHoje=Math.round((parseD(fimS)-parseD(hoje()))/DIA)+1;
+ const lim=Math.max(0,disp)*diasS/diasR,resta=lim-nesta;return {E,F,Gd,antes,nesta,disp,diasR,diasS,diasHoje,lim,resta,ini,fimS}}
+function renderSemana(){const c=calcSemana(),b=$('#semanaBox'),dm=d=>new Date(parseD(d)).toLocaleDateString('pt-BR',{day:'numeric',month:'short'});
+ if(!c.E){b.innerHTML=`<h2>Quanto posso gastar esta semana?</h2><p>Registre suas entradas do mês, ou envie o extrato do banco, e o app calcula quanto você pode gastar por semana.</p><div class="acts"><a href="#entradas"><button type="button">Registrar entrada</button></a><button type="button" class="pri" data-imp="1">Enviar extrato</button></div>`;return}
+ const cor=c.resta<0?'var(--red)':c.resta<c.lim*.2?'var(--amber)':'var(--green)';b.style.borderLeftColor=cor;
+ b.innerHTML=`<h2>Esta semana você pode gastar ${brl(c.lim)}</h2><p class="hint" style="margin-top:-4px">${dm(c.ini)} a ${dm(c.fimS)}</p>
+ <div class="track" style="--c:${cor}"><i style="width:${c.lim?Math.min(100,c.nesta/c.lim*100):100}%"></i></div>
+ <p class="big" style="margin:6px 0">${c.resta>=0?`Já gastou ${brl(c.nesta)}. Ainda pode gastar ${brl(c.resta)}`+(c.diasHoje>1?`, cerca de ${brl(c.resta/c.diasHoje)} por dia.`:' hoje.'):`Você passou ${brl(-c.resta)} do valor da semana.`}</p>
+ ${c.disp<=0?'<p style="color:var(--red)">Depois dos gastos fixos e do que já saiu, não sobra dinheiro livre este mês. Evite gastos que não sejam essenciais.</p>':''}
+ <details><summary class="hint" style="cursor:pointer">Como chegamos nesse valor</summary><p class="hint">Entrou ${brl(c.E)} este mês − ${brl(c.F)} de gastos fixos − ${brl(c.Gd)} que você quer guardar − ${brl(c.antes)} já gastos antes desta semana = <b>${brl(c.disp)}</b> livres para os ${c.diasR} dias que faltam do mês. A parte desta semana (${c.diasS} dias) é ${brl(c.lim)}.</p>
+ <div class="row" style="max-width:420px"><div><label for="sgGuardar">Quero guardar este mês (R$)</label><input id="sgGuardar" inputmode="decimal" value="${c.Gd?esc(String(c.Gd).replace('.',',')):''}" placeholder="0,00"></div><div style="align-self:end"><button type="button" class="sm" id="sgOk">Salvar</button></div></div></details>`;
+ $('#sgOk').onclick=()=>{put(Object.assign({},cfg(),{guardar:num($('#sgGuardar').value)}));toast('Valor para guardar salvo')}}
+
+/* ---------- importar extrato ---------- */
+const REGRAS=[[/supermerc|mercado(?! ?livre|pago)|atacad|assai|carrefour|extra |p[aã]o de a[cç]|hortifruti|sacol/i,'Mercado'],[/ifood|rappi|restaur|lanch|padaria|pizz|burger|mc ?donald|bk |cafe|caf[eé] |bar |a[cç]ai|sorvet|delivery/i,'Alimentação'],
+ [/uber|99 ?app|99pop|99 |cabify|posto|combust|shell|ipiranga|petrobr|br mania|metr[oô]|[oô]nibus|bilhete|estacion|ped[aá]gio|sem ?parar|veloe/i,'Transporte'],[/farm[aá]c|drogar|droga ?raia|pague ?menos|panvel|hospital|cl[ií]nic|laborat|m[eé]dic|odonto|unimed|hapvida/i,'Saúde'],
+ [/netflix|spotify|prime ?video|disney|hbo|max\.com|youtube|deezer|globoplay|apple\.com|google ?\*|icloud|chatgpt|claude/i,'Assinaturas'],[/enel|cemig|copel|light |energia|eletrop|sabesp|cedae|[aá]gua|saneam|g[aá]s |comg[aá]s|vivo|claro|tim |oi |internet|net ?servi/i,'Contas'],
+ [/aluguel|condom[ií]n|iptu|imobili/i,'Moradia'],[/shopee|mercado ?livre|mercadolivre|amazon|magalu|magazine|shein|aliexpress|americanas|casas bahia|kabum/i,'Compras'],[/renner|riachuelo|c&a|cea |zara|hering|marisa|centauro|netshoes/i,'Roupas'],
+ [/cinema|ingresso|show|teatro|steam|playstation|xbox|nintendo|parque/i,'Lazer'],[/sal[aã]o|barbear|cabele|manicure|botic[aá]rio|natura|sephora|perfum/i,'Beleza'],[/escola|faculd|curso|udemy|livrar|alura|mensalidade/i,'Educação'],
+ [/pet ?shop|petz|cobasi|veterin/i,'Pets'],[/empr[eé]stimo|financiam|juros|iof|tarifa|anuidade/i,'Dívidas'],[/aplica[cç][aã]o|investim|cdb|tesouro|poupan[cç]a|corretora/i,'Investimento'],[/pix enviado|transfer[eê]ncia enviada|ted enviada|doc enviado/i,'Transferência']];
+const catDe=d=>{for(const [r,c] of REGRAS)if(r.test(d))return c;return 'Outros'};
+const fonteDe=d=>/sal[aá]rio|folha|pagto sal|proventos/i.test(d)?'Salário':/rendimento|juros sobre|dividend/i.test(d)?'Rendimentos':/reembols|estorno/i.test(d)?'Reembolso':/pix|transfer|ted|doc/i.test(d)?'Pix recebido':'Outros';
+const ignorar=d=>/pagamento (de )?fatura|pgto fatura|fatura cart|pagamento recebido|transfer[eê]ncia entre contas|resgate|aplica[cç][aã]o autom/i.test(d);
+function lerOFX(t){const out=[];for(const b of t.split(/<STMTTRN>/i).slice(1)){const g=k=>{const m=b.match(new RegExp('<'+k+'>([^<\r\n]*)','i'));return m?m[1].trim():''};
+  const dt=g('DTPOSTED');if(!/^\d{8}/.test(dt))continue;const v=parseFloat(g('TRNAMT').replace(',','.'));if(!isFinite(v)||!v)continue;
+  out.push({data:dt.slice(0,4)+'-'+dt.slice(4,6)+'-'+dt.slice(6,8),valor:v,desc:(g('MEMO')||g('NAME')).replace(/\s+/g,' '),fitid:g('FITID')})}return out}
+function linhasCSV(t){const ls=t.replace(/^\uFEFF/,'').split(/\r?\n/).filter(l=>l.trim());if(!ls.length)return [];const sep=[';',',','\t'].map(s=>[s,ls[0].split(s).length]).sort((a,b)=>b[1]-a[1])[0][0];
+ return ls.map(l=>{const r=[];let c='',q=false;for(let i=0;i<l.length;i++){const ch=l[i];if(ch==='"'){if(q&&l[i+1]==='"'){c+='"';i++}else q=!q}else if(ch===sep&&!q){r.push(c.trim());c=''}else c+=ch}r.push(c.trim());return r})}
+function dataBR(s){s=String(s||'').trim();let m=s.match(/^(\d{4})-(\d{2})-(\d{2})/);if(m)return m[1]+'-'+m[2]+'-'+m[3];m=s.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})/);if(m){const y=m[3].length===2?'20'+m[3]:m[3];return y+'-'+pad(m[2])+'-'+pad(m[1])}return ''}
+function lerCSV(t){const rs=linhasCSV(t);if(rs.length<2)return [];const H=rs[0].map(x=>x.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,''));const ix=re=>H.findIndex(x=>re.test(x));
+ const iD=ix(/^data|^date|dt\b|lancamento$/),iV=ix(/^valor|^amount|^value|quantia/),iDeb=ix(/debito|saida/),iCre=ix(/credito|entrada/),iDesc=ix(/descri|historico|title|titulo|estabelec|memo|lancamento/),iId=ix(/identificador|^id$/);
+ if(iD<0||(iV<0&&iDeb<0&&iCre<0))return null;const cartao=H.includes('title')&&H.includes('amount');const out=[];
+ for(const r of rs.slice(1)){const data=dataBR(r[iD]);if(!data)continue;let v;if(iV>=0){v=num(r[iV]);if(/^\s*-/.test(r[iV]))v=-Math.abs(v);if(cartao)v=-v}else{const d=iDeb>=0?Math.abs(num(r[iDeb])):0,c=iCre>=0?Math.abs(num(r[iCre])):0;v=c-d}
+  if(!v)continue;out.push({data,valor:v,desc:(iDesc>=0?r[iDesc]:'').replace(/\s+/g,' '),fitid:iId>=0?r[iId]:''})}return out}
+const chave=x=>x.fitid?'id:'+x.fitid:'h:'+x.data+'|'+x.valor.toFixed(2)+'|'+x.desc.toLowerCase().slice(0,40);
+let IMP=[];
+async function importarArquivo(f){let t;try{const buf=await f.arrayBuffer();t=new TextDecoder('utf-8').decode(buf);if(t.includes('\uFFFD'))t=new TextDecoder('windows-1252').decode(buf)}catch(e){return toast('Não consegui ler o arquivo')}
+ let tx=/<OFX>|<STMTTRN>/i.test(t)?lerOFX(t):lerCSV(t);
+ if(tx===null||!tx.length)return abrir(`<h2>Não reconheci esse extrato</h2><p>Envie o arquivo <b>OFX</b> ou <b>CSV</b> que o app ou o site do banco exporta (procure por "exportar extrato" ou "baixar extrato"). Extratos em PDF ou print de tela ainda não são lidos.</p><div class="acts"><button class="pri" id="ixX">Entendi</button></div>`,()=>$('#ixX').onclick=fechar);
+ const ja=new Set(Object.values(S).map(x=>x.imp).filter(Boolean)),man=all('g').concat(all('e')),usados=new Set();
+ const achaFixo=x=>{if(x.valor>=0)return null;const v=-x.valor,m=x.data.slice(0,7),d=x.desc.toLowerCase();const c=statusFixos(m).filter(s=>!s.pg&&!usados.has(s.f.id+m)&&Math.abs(s.f.valor-v)<=Math.max(1,s.f.valor*.02));
+  const f=c.find(s=>s.f.nome.toLowerCase().split(/\s+/).some(w=>w.length>3&&d.includes(w)))||(c.length===1?c[0]:null);if(f){usados.add(f.f.id+m);return {id:f.f.id,m,nome:f.f.nome}}return null};
+ IMP=tx.map((x,i)=>{const k=chave(x),saida=x.valor<0,v=Math.abs(x.valor),dup=ja.has(k),parecido=!dup&&man.some(y=>!y.imp&&y.data===x.data&&Math.abs(y.valor-v)<.005&&(y.t==='g')===saida),ig=ignorar(x.desc);
+  const fx=!dup&&!parecido&&!ig?achaFixo(x):null;
+  return {i,k,data:x.data,valor:v,desc:x.desc||'(sem descrição)',saida,fx,cat:saida?(fx?S[fx.id].cat:catDe(x.desc)):fonteDe(x.desc),ok:!dup&&!parecido&&!ig,nota:dup?'já importado':parecido?'parece já registrado':ig?'pagamento de fatura ou transferência entre contas':fx?'vai marcar como pago o fixo “'+fx.nome+'”':''}}).sort((a,b)=>a.data<b.data?-1:1);
+ const fontes=[...new Set(FONTES.concat(all('e').map(x=>x.fonte)))];
+ abrir(`<h2>Conferir extrato</h2><p class="hint">${IMP.length} lançamentos de ${new Date(parseD(IMP[0].data)).toLocaleDateString('pt-BR')} a ${new Date(parseD(IMP[IMP.length-1].data)).toLocaleDateString('pt-BR')}. Desmarque o que não quer importar e ajuste as categorias.</p>
+  <p id="ixRes" class="big"></p>
+  <ul class="list">${IMP.map(x=>`<li style="flex-wrap:wrap"><input type="checkbox" data-ix="${x.i}" ${x.ok?'checked':''} style="width:22px;min-height:22px;flex:none" aria-label="Importar"><div class="g" style="flex:1 1 180px"><b>${esc(x.desc)}</b><small>${new Date(parseD(x.data)).toLocaleDateString('pt-BR')}${x.nota?' · <span style="color:'+(x.fx?'var(--green)':'var(--red)')+'">'+esc(x.nota)+'</span>':''}</small></div>
+   <select data-ixc="${x.i}" style="width:auto;flex:1 1 140px;min-height:38px;font-size:14px">${opts(x.saida?CATS:fontes,x.cat)}</select><span class="val" style="color:${x.saida?'var(--red)':'var(--green)'}">${x.saida?'−':'+'}${brl(x.valor)}</span></li>`).join('')}</ul>
+  <div class="acts" style="position:sticky;bottom:-22px;background:var(--bg);padding:10px 0"><button class="pri" id="ixOk">Importar selecionados</button><button id="ixX">Cancelar</button></div>`,()=>{
+  dlg.classList.add('wide');const res=()=>{const s=IMP.filter(x=>x.ok),sa=s.filter(x=>x.saida).reduce((a,x)=>a+x.valor,0),en=s.filter(x=>!x.saida).reduce((a,x)=>a+x.valor,0);$('#ixRes').textContent=`${s.length} selecionados: entradas ${brl(en)} · saídas ${brl(sa)}`};res();
+  $('#dlgBody').addEventListener('change',e=>{const a=e.target.dataset;if(a.ix!==undefined){IMP.find(x=>x.i==a.ix).ok=e.target.checked;res()}if(a.ixc!==undefined)IMP.find(x=>x.i==a.ixc).cat=e.target.value});
+  $('#ixX').onclick=()=>{dlg.classList.remove('wide');fechar()};
+  $('#ixOk').onclick=()=>{const s=IMP.filter(x=>x.ok);s.forEach(x=>{if(x.saida)novoGasto(Object.assign({valor:x.valor,data:x.data,cat:x.cat,desc:x.desc,pag:'Extrato',imp:x.k},x.fx&&S[x.fx.id]?{fixo:x.fx.id,fixoMes:x.fx.m,desc:S[x.fx.id].nome,pag:S[x.fx.id].pag}:{}),true);else put({id:uid(),t:'e',valor:x.valor,data:x.data,fonte:x.cat,desc:x.desc,criado:Date.now(),imp:x.k})});
+   dlg.classList.remove('wide');fechar();toast(s.length+' lançamentos importados');location.hash='inicio'}})}
+document.body.addEventListener('click',e=>{if(e.target.closest('[data-imp]'))$('#arqExt').click()});
+$('#arqExt').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)importarArquivo(f)};
+
 function renderFixInicio(){const m=mesAtual(),l=statusFixos(m);if(!l.length){$('#fixInicio').innerHTML='<p class="empty">Nenhum gasto fixo cadastrado. <a href="#fixos">Cadastrar aluguel, contas e assinaturas</a></p>';return}
  const tot=l.reduce((s,x)=>s+(x.pg?x.pg.valor:x.f.valor),0),pago=l.filter(x=>x.pg).reduce((s,x)=>s+x.pg.valor,0),pend=l.filter(x=>!x.pg);
  const cor={atrasado:'var(--red)',logo:'var(--amber)',aberto:'var(--line)'},txt={atrasado:'Atrasado',logo:'Vence em breve',aberto:'A vencer'};
@@ -656,7 +723,7 @@ function render(){
  if(!ag)ag='<p class="empty">Comece registrando seu primeiro gasto do dia ao lado, ou coloque um desejo na lista de espera.</p>';
  $('#agora').innerHTML=ag;
 
- renderGastos();renderFixos();renderFixInicio();renderLimites();renderEntradas();renderBalanco();renderEspera(esp,ds);renderMetas(ms,desis);renderRev(gs,revs);renderPadroes(gs,ds);
+ renderGastos();renderFixos();renderFixInicio();renderSemana();renderLimites();renderEntradas();renderBalanco();renderEspera(esp,ds);renderMetas(ms,desis);renderRev(gs,revs);renderPadroes(gs,ds);
  const c=cfg();if(document.activeElement?.closest('#fHora,#fOrc')==null){$('#aRenda').value=c.renda||'';$('#aHoras').value=c.horas||'';$('#aHora').value=c.hora||'';$('#aOrc').value=c.orc||''}
  const h=horaValor();$('#horaAtual').textContent=h?`Sua hora vale ${brl(h)}.`:'';
  {const b=cfg().backup;$('#ondeSalva').textContent=COM_LOGIN?'Tudo o que você registra fica guardado na sua conta. Entre com o mesmo e-mail e senha em qualquer celular ou computador para ver seus dados. Sem internet, o app continua funcionando e envia o que faltar quando a conexão voltar. O backup é opcional. '+(b?'Último backup: '+new Date(b).toLocaleDateString('pt-BR')+'.':''):'Seus dados ficam só neste celular, mesmo sem internet. Faça um backup de vez em quando e guarde o arquivo (no Drive ou mandando para você mesma), para não perder nada se trocar de aparelho ou limpar o navegador. '+(b?'Último backup: '+new Date(b).toLocaleDateString('pt-BR')+'.':'Nenhum backup feito ainda.')}
