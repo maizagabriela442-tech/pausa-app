@@ -145,7 +145,7 @@ dialog::backdrop{background:#0008}
 </section>
 
 <section id="v-gastos" hidden>
- <div class="box" style="margin-bottom:16px;display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap"><div><h3>Importar extrato do banco</h3><p class="hint" style="margin:4px 0 0">Envie o arquivo OFX ou CSV que o app do banco exporta. Você confere tudo antes de importar.</p></div><button type="button" class="pri" data-imp="1">Enviar extrato</button></div>
+ <div class="box" style="margin-bottom:16px;display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap"><div><h3>Importar extrato do banco</h3><p class="hint" style="margin:4px 0 0">Envie o extrato em PDF, OFX ou CSV. O app separa entradas e saídas e sugere as categorias. Você confere tudo antes de importar.</p></div><button type="button" class="pri" data-imp="1">Enviar extrato</button></div>
  <div class="grid">
   <div class="box">
    <h2>Registrar saída</h2>
@@ -381,7 +381,7 @@ dialog::backdrop{background:#0008}
 
 <dialog id="dlg"><div id="dlgBody"></div></dialog>
 <div class="toast" id="toast" role="status"></div>
-<input type="file" id="arqExt" accept=".ofx,.csv,.txt,text/csv,application/x-ofx" hidden>
+<input type="file" id="arqExt" accept=".pdf,.ofx,.csv,.txt,application/pdf,text/csv,application/x-ofx" hidden>
 <div id="novaVersao" role="alert" hidden style="position:fixed;left:12px;right:12px;top:12px;z-index:10;max-width:520px;margin:0 auto;background:var(--blue);color:#fff;border-radius:14px;padding:12px 14px;display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;box-shadow:0 6px 24px #0004"><b>Nova versão disponível</b><button id="atualizarJa" style="border-color:#fff;color:#fff">Toque para atualizar</button></div>
 
 <div id="login" hidden>
@@ -653,11 +653,44 @@ function lerCSV(t){const rs=linhasCSV(t);if(rs.length<2)return [];const H=rs[0].
  if(iD<0||(iV<0&&iDeb<0&&iCre<0))return null;const cartao=H.includes('title')&&H.includes('amount');const out=[];
  for(const r of rs.slice(1)){const data=dataBR(r[iD]);if(!data)continue;let v;if(iV>=0){v=num(r[iV]);if(/^\s*-/.test(r[iV]))v=-Math.abs(v);if(cartao)v=-v}else{const d=iDeb>=0?Math.abs(num(r[iDeb])):0,c=iCre>=0?Math.abs(num(r[iCre])):0;v=c-d}
   if(!v)continue;out.push({data,valor:v,desc:(iDesc>=0?r[iDesc]:'').replace(/\s+/g,' '),fitid:iId>=0?r[iId]:''})}return out}
+/* ---------- PDF ---------- */
+const MESES={jan:1,fev:2,mar:3,abr:4,mai:5,jun:6,jul:7,ago:8,set:9,out:10,nov:11,dez:12};
+function lerLinhasExtrato(ls){const txt=ls.join('\n'),cartao=/fatura/i.test(txt)&&/vencimento|limite/i.test(txt);const p2=n=>String(n).padStart(2,'0');
+ const anos={};(txt.match(/\b\d{1,2}\/\d{1,2}\/(\d{4})\b/g)||[]).forEach(s=>{const y=s.slice(-4);anos[y]=(anos[y]||0)+1});(txt.match(/\b20\d{2}\b/g)||[]).forEach(y=>anos[y]=(anos[y]||0)+.1);
+ const ano=+((Object.entries(anos).sort((a,b)=>b[1]-a[1])[0]||[])[0]||new Date().getFullYear()),lim=new Date(Date.now()+40*864e5);
+ const VAL=/(^|\s)([-+−]\s?)?(?:R\$\s?)?(\d{1,3}(?:\.\d{3})*,\d{2})(\s?[DC-](?=\s|$))?(?=\s|$)/g;let data='',modo=null;const out=[];
+ const fdata=(d,m,y,temAno)=>{d=+d;m=+m;if(m<1||m>12||d<1||d>31)return '';let a=+y;if(!temAno&&new Date(a,m-1,d)>lim)a--;return a+'-'+p2(m)+'-'+p2(d)};
+ for(let l of ls){l=l.replace(/\s+/g,' ').trim();if(!l)continue;let rest=l,m,d='';
+  if(m=l.match(/^(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?(?=\s|$)/)){d=fdata(m[1],m[2],m[3]?(m[3].length===2?'20'+m[3]:m[3]):ano,!!m[3]);rest=l.slice(m[0].length)}
+  else if(m=l.match(/^(\d{1,2})\s+(?:de\s+)?(jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez)[a-zç]*\.?(?:\s+(?:de\s+)?(\d{4}))?(?=\s|$)/i)){d=fdata(m[1],MESES[m[2].toLowerCase()],m[3]||ano,!!m[3]);rest=l.slice(m[0].length)}
+  if(d)data=d;rest=rest.trim();
+  if(/total de entradas/i.test(rest)){modo='e';continue}if(/total de sa[ií]das/i.test(rest)){modo='s';continue}
+  if(/saldo|^total|limite|vencimento|per[ií]odo|^lan[cç]amentos|^data\b|^extrato|^ag[eê]ncia|^conta\b/i.test(rest))continue;
+  const vs=[...rest.matchAll(VAL)];if(!vs.length||!data)continue;const v0=vs[0];
+  const v=parseFloat(v0[3].replace(/\./g,'').replace(',','.'));if(!v)continue;
+  const neg=!!(v0[2]&&/[-−]/.test(v0[2]))||!!(v0[4]&&/[D-]/.test(v0[4])),pos=!!(v0[2]&&/\+/.test(v0[2]))||!!(v0[4]&&/C/.test(v0[4]));
+  let desc=rest.slice(0,v0.index).trim();if(!desc)desc=rest.replace(VAL,' ').trim();desc=desc.replace(/\s+/g,' ');if(!desc)continue;
+  let saida;if(cartao)saida=!neg;else if(neg)saida=true;else if(pos)saida=false;else if(modo)saida=modo==='s';else saida=!/receb|cr[eé]dito|sal[aá]rio|dep[oó]sito|estorno|rendimento|reembols/i.test(desc);
+  out.push({data,valor:saida?-v:v,desc,fitid:''})}
+ return out}
+
+const PDFJS='vendor/';let pdfPronto=null;
+const carregaJS=u=>new Promise((ok,er)=>{const s=document.createElement('script');s.src=u;s.onload=ok;s.onerror=()=>er(new Error('Não foi possível carregar o leitor de PDF. Verifique a internet e tente de novo.'));document.head.appendChild(s)});
+function leitorPDF(){return pdfPronto||(pdfPronto=carregaJS(PDFJS+'pdf.worker.min.js').then(()=>carregaJS(PDFJS+'pdf.min.js')).then(()=>window.pdfjsLib).catch(e=>{pdfPronto=null;throw e}))}
+const pedeSenha=erro=>new Promise((ok,no)=>abrir(`<h2>PDF com senha</h2><p>${erro?'<b style="color:var(--red)">Senha incorreta.</b> ':''}Muitos bancos protegem o extrato com uma senha, como os primeiros dígitos do CPF. Ela é usada só para abrir o arquivo aqui e não é guardada.</p><label for="pdSen">Senha do PDF</label><input id="pdSen" type="password" autocomplete="off"><div class="acts"><button class="pri" id="pdOk">Abrir</button><button id="pdX">Cancelar</button></div>`,()=>{$('#pdOk').onclick=()=>{const v=$('#pdSen').value;fechar();ok(v)};$('#pdX').onclick=()=>{fechar();no({cancelado:true})};$('#pdSen').addEventListener('keydown',e=>{if(e.key==='Enter')$('#pdOk').click()});setTimeout(()=>$('#pdSen').focus(),50)}));
+async function lerPDF(buf){const L=await leitorPDF();let pdf,senha;
+ for(let i=0;i<6;i++){try{pdf=await L.getDocument({data:new Uint8Array(buf.slice(0)),password:senha,isEvalSupported:false}).promise;break}catch(e){if(e&&e.name==='PasswordException'){senha=await pedeSenha(e.code===2);continue}throw new Error('O arquivo parece estar danificado ou não é um PDF de extrato.')}}
+ if(!pdf)throw new Error('Senha incorreta.');const ls=[];
+ for(let p=1;p<=pdf.numPages;p++){const tc=await (await pdf.getPage(p)).getTextContent();const rows=[];for(const it of tc.items){if(!it.str||!it.str.trim())continue;const y=it.transform[5],x=it.transform[4];let r=rows.find(r=>Math.abs(r.y-y)<3);if(!r){r={y,its:[]};rows.push(r)}r.its.push({x,s:it.str})}
+  rows.sort((a,b)=>b.y-a.y);for(const r of rows){r.its.sort((a,b)=>a.x-b.x);ls.push(r.its.map(i=>i.s).join('  '))}}
+ return lerLinhasExtrato(ls)}
 const chave=x=>x.fitid?'id:'+x.fitid:'h:'+x.data+'|'+x.valor.toFixed(2)+'|'+x.desc.toLowerCase().slice(0,40);
 let IMP=[];
-async function importarArquivo(f){let t;try{const buf=await f.arrayBuffer();t=new TextDecoder('utf-8').decode(buf);if(t.includes('\uFFFD'))t=new TextDecoder('windows-1252').decode(buf)}catch(e){return toast('Não consegui ler o arquivo')}
- let tx=/<OFX>|<STMTTRN>/i.test(t)?lerOFX(t):lerCSV(t);
- if(tx===null||!tx.length)return abrir(`<h2>Não reconheci esse extrato</h2><p>Envie o arquivo <b>OFX</b> ou <b>CSV</b> que o app ou o site do banco exporta (procure por "exportar extrato" ou "baixar extrato"). Extratos em PDF ou print de tela ainda não são lidos.</p><div class="acts"><button class="pri" id="ixX">Entendi</button></div>`,()=>$('#ixX').onclick=fechar);
+async function importarArquivo(f){let t,tx,buf;try{buf=await f.arrayBuffer()}catch(e){return toast('Não consegui ler o arquivo')}
+ const mg=new Uint8Array(buf.slice(0,5));if(String.fromCharCode(...mg)==='%PDF-'){toast('Lendo o PDF…');try{tx=await lerPDF(buf)}catch(e){if(e&&e.cancelado)return;return abrir(`<h2>Não consegui abrir esse PDF</h2><p>${esc(e&&e.message||'')}</p><p class="hint">Se o problema continuar, tente exportar o extrato em OFX ou CSV.</p><div class="acts"><button class="pri" id="ixX">Entendi</button></div>`,()=>$('#ixX').onclick=fechar)}}
+ else{try{t=new TextDecoder('utf-8').decode(buf);if(t.includes('\uFFFD'))t=new TextDecoder('windows-1252').decode(buf)}catch(e){return toast('Não consegui ler o arquivo')}
+  tx=/<OFX>|<STMTTRN>/i.test(t)?lerOFX(t):lerCSV(t)}
+ if(tx===null||!tx.length)return abrir(`<h2>Não reconheci esse extrato</h2><p>Não encontrei lançamentos com data e valor nesse arquivo. Envie o extrato em <b>PDF</b>, <b>OFX</b> ou <b>CSV</b> baixado do app ou do site do banco. PDF escaneado ou print de tela não tem texto para ler. Se for um PDF do banco e mesmo assim não funcionar, me conte qual é o banco para eu ajustar.</p><div class="acts"><button class="pri" id="ixX">Entendi</button></div>`,()=>$('#ixX').onclick=fechar);
  const ja=new Set(Object.values(S).map(x=>x.imp).filter(Boolean)),man=all('g').concat(all('e')),usados=new Set();
  const achaFixo=x=>{if(x.valor>=0)return null;const v=-x.valor,m=x.data.slice(0,7),d=x.desc.toLowerCase();const c=statusFixos(m).filter(s=>!s.pg&&!usados.has(s.f.id+m)&&Math.abs(s.f.valor-v)<=Math.max(1,s.f.valor*.02));
   const f=c.find(s=>s.f.nome.toLowerCase().split(/\s+/).some(w=>w.length>3&&d.includes(w)))||(c.length===1?c[0]:null);if(f){usados.add(f.f.id+m);return {id:f.f.id,m,nome:f.f.nome}}return null};
@@ -665,13 +698,14 @@ async function importarArquivo(f){let t;try{const buf=await f.arrayBuffer();t=ne
   const fx=!dup&&!parecido&&!ig?achaFixo(x):null;
   return {i,k,data:x.data,valor:v,desc:x.desc||'(sem descrição)',saida,fx,cat:saida?(fx?S[fx.id].cat:catDe(x.desc)):fonteDe(x.desc),ok:!dup&&!parecido&&!ig,nota:dup?'já importado':parecido?'parece já registrado':ig?'pagamento de fatura ou transferência entre contas':fx?'vai marcar como pago o fixo “'+fx.nome+'”':''}}).sort((a,b)=>a.data<b.data?-1:1);
  const fontes=[...new Set(FONTES.concat(all('e').map(x=>x.fonte)))];
- abrir(`<h2>Conferir extrato</h2><p class="hint">${IMP.length} lançamentos de ${new Date(parseD(IMP[0].data)).toLocaleDateString('pt-BR')} a ${new Date(parseD(IMP[IMP.length-1].data)).toLocaleDateString('pt-BR')}. Desmarque o que não quer importar e ajuste as categorias.</p>
+ abrir(`<h2>Conferir extrato</h2><p class="hint">Toque no valor para trocar entre entrada e saída. ${IMP.length} lançamentos de ${new Date(parseD(IMP[0].data)).toLocaleDateString('pt-BR')} a ${new Date(parseD(IMP[IMP.length-1].data)).toLocaleDateString('pt-BR')}. Desmarque o que não quer importar e ajuste as categorias.</p>
   <p id="ixRes" class="big"></p>
   <ul class="list">${IMP.map(x=>`<li style="flex-wrap:wrap"><input type="checkbox" data-ix="${x.i}" ${x.ok?'checked':''} style="width:22px;min-height:22px;flex:none" aria-label="Importar"><div class="g" style="flex:1 1 180px"><b>${esc(x.desc)}</b><small>${new Date(parseD(x.data)).toLocaleDateString('pt-BR')}${x.nota?' · <span style="color:'+(x.fx?'var(--green)':'var(--red)')+'">'+esc(x.nota)+'</span>':''}</small></div>
-   <select data-ixc="${x.i}" style="width:auto;flex:1 1 140px;min-height:38px;font-size:14px">${opts(x.saida?CATS:fontes,x.cat)}</select><span class="val" style="color:${x.saida?'var(--red)':'var(--green)'}">${x.saida?'−':'+'}${brl(x.valor)}</span></li>`).join('')}</ul>
+   <select data-ixc="${x.i}" style="width:auto;flex:1 1 140px;min-height:38px;font-size:14px">${opts(x.saida?CATS:fontes,x.cat)}</select><button type="button" class="sm" data-ixt="${x.i}" title="Trocar entre entrada e saída" style="color:${x.saida?'var(--red)':'var(--green)'};font-weight:800">${x.saida?'Saída −':'Entrada +'}${brl(x.valor)}</button></li>`).join('')}</ul>
   <div class="acts" style="position:sticky;bottom:-22px;background:var(--bg);padding:10px 0"><button class="pri" id="ixOk">Importar selecionados</button><button id="ixX">Cancelar</button></div>`,()=>{
   dlg.classList.add('wide');const res=()=>{const s=IMP.filter(x=>x.ok),sa=s.filter(x=>x.saida).reduce((a,x)=>a+x.valor,0),en=s.filter(x=>!x.saida).reduce((a,x)=>a+x.valor,0);$('#ixRes').textContent=`${s.length} selecionados: entradas ${brl(en)} · saídas ${brl(sa)}`};res();
   $('#dlgBody').addEventListener('change',e=>{const a=e.target.dataset;if(a.ix!==undefined){IMP.find(x=>x.i==a.ix).ok=e.target.checked;res()}if(a.ixc!==undefined)IMP.find(x=>x.i==a.ixc).cat=e.target.value});
+  $('#dlgBody').onclick=e=>{const b=e.target.closest('[data-ixt]');if(!b)return;const x=IMP.find(y=>y.i==b.dataset.ixt);x.saida=!x.saida;x.fx=null;x.cat=x.saida?catDe(x.desc):fonteDe(x.desc);b.style.color=x.saida?'var(--red)':'var(--green)';b.textContent=(x.saida?'Saída −':'Entrada +')+brl(x.valor);const s=$(`[data-ixc="${x.i}"]`);s.innerHTML=opts(x.saida?CATS:fontes,x.cat);res()};
   $('#ixX').onclick=()=>{dlg.classList.remove('wide');fechar()};
   $('#ixOk').onclick=()=>{const s=IMP.filter(x=>x.ok);s.forEach(x=>{if(x.saida)novoGasto(Object.assign({valor:x.valor,data:x.data,cat:x.cat,desc:x.desc,pag:'Extrato',imp:x.k},x.fx&&S[x.fx.id]?{fixo:x.fx.id,fixoMes:x.fx.m,desc:S[x.fx.id].nome,pag:S[x.fx.id].pag}:{}),true);else put({id:uid(),t:'e',valor:x.valor,data:x.data,fonte:x.cat,desc:x.desc,criado:Date.now(),imp:x.k})});
    dlg.classList.remove('wide');fechar();toast(s.length+' lançamentos importados');location.hash='inicio'}})}
