@@ -1,5 +1,5 @@
 // Mude VERSAO a cada publicação: é assim que o app percebe que há uma versão nova.
-const VERSAO='pausa-v13',ARQ=['./','index.html','manifest.webmanifest','icon-192.png','icon-512.png','firebase-config.js','firebase.js','auth.js'];
+const VERSAO='pausa-v14',ARQ=['./','index.html','manifest.webmanifest','icon-192.png','icon-512.png','firebase-config.js','firebase.js','auth.js'];
 const FONTES=/^https:\/\/fonts\.(googleapis|gstatic)\.com\//;
 self.addEventListener('install',e=>{e.waitUntil(caches.open(VERSAO).then(c=>Promise.all(ARQ.map(u=>fetch(u,{cache:'reload'}).then(r=>{if(r.ok)return c.put(u,r)})))))});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==VERSAO).map(k=>caches.delete(k)))).then(()=>self.clients.claim()))});

@@ -557,6 +557,7 @@ document.body.addEventListener('click',e=>{const b=e.target.closest('[data-a]');
  if(a==='delf'){const old=del(id);toast('Gasto fixo apagado',()=>put(old))}
  if(a==='editl'){$('#lId').value=id;$('#lCat').value=it.cat;$('#lValor').value=String(it.valor).replace('.',',');$('#lPer').value=it.per;$('#lTit').textContent='Editar limite';$('#lSalvar').textContent='Salvar';$('#lCancel').hidden=false;$('#lValor').focus()}
  if(a==='dell'){const old=del(id);toast('Limite apagado',()=>put(old))}
+ if(a==='editg'||a==='edite')editar(it);
  if(a==='fixval'){abrir(`<h2>Qual foi o valor?</h2><p>${esc(it.desc||it.cat)} · ${new Date(parseD(it.data)).toLocaleDateString('pt-BR')}</p><label for='fvV'>Valor (R$)</label><input id='fvV' inputmode='decimal'><div class='acts'><button class='pri' id='fvOk'>Salvar</button><button id='fvX'>Cancelar</button></div>`,()=>{$('#fvOk').onclick=()=>{const v=num($('#fvV').value);if(v<=0)return toast('Informe o valor');put(Object.assign({},it,{valor:v}));fechar();toast('Valor salvo')};$('#fvX').onclick=fechar;setTimeout(()=>$('#fvV').focus(),50)})}
  if(a==='delg'){if(it&&it.parc){const g=it.parc.g,fut=all('g').filter(x=>x.parc&&x.parc.g===g);
    abrir(`<h2>Apagar parcela</h2><p>${esc(it.desc)}</p><p class="hint">Esta compra tem ${fut.length} parcela${fut.length>1?'s':''} lançada${fut.length>1?'s':''}.</p><div class="acts"><button class="no" id="pa1">Só esta</button><button class="no" id="pa2">Esta e as próximas</button><button class="no" id="pa3">A compra inteira</button><button id="paX">Cancelar</button></div>`,()=>{
@@ -586,6 +587,18 @@ function decidir(d,cedo){
   if($('#dlMais'))$('#dlMais').onclick=()=>{put(Object.assign({},d,{ate:Date.now()+7*DIA}));fechar();toast('Mais 7 dias de pausa')};
   $('#dlX').onclick=fechar})}
 
+function editar(it){if(!it)return;const g=it.t==='g',v=it.valor>0?String(it.valor).replace('.',','):'';
+ const fontes=[...new Set(FONTES.concat(all('e').map(x=>x.fonte)))],pags=['Pix','Débito','Crédito','Dinheiro','Boleto','Débito automático','Extrato'];
+ abrir(`<h2>Editar ${g?'saída':'entrada'}</h2>${it.parc?`<p class="hint">Parcela ${it.parc.i} de ${it.parc.n}. A mudança vale só para esta parcela.</p>`:''}${it.fixo?'<p class="hint">Pagamento de um gasto fixo.</p>':''}
+ <div class="row"><div><label for="edV">Valor (R$)</label><input id="edV" inputmode="decimal" value="${esc(v)}"></div><div><label for="edD">Data</label><input id="edD" type="date" value="${esc(it.data)}"></div></div>
+ <label for="edDesc">Descrição</label><input id="edDesc" value="${esc(it.desc||'')}">
+ <div class="row" style="margin-top:10px">${g?`<div><label for="edC">Categoria</label><select id="edC">${opts(CATS.includes(it.cat)?CATS:CATS.concat([it.cat]),it.cat)}</select></div><div><label for="edP">Pagamento</label><select id="edP">${opts(pags.includes(it.pag)?pags:pags.concat([it.pag||'Pix']),it.pag||'Pix')}</select></div>`:`<div><label for="edF">Fonte</label><input id="edF" list="fontes" value="${esc(it.fonte||'')}"></div>`}</div>
+ ${g?`<div class="row"><div><label for="edT">Tipo</label><select id="edT"><option value="n"${it.tipo!=='v'?' selected':''}>Necessário</option><option value="v"${it.tipo==='v'?' selected':''}>Vontade</option></select></div></div>`:''}
+ <div class="acts"><button class="pri" id="edOk">Salvar alterações</button><button id="edX">Cancelar</button></div>`,()=>{
+  $('#edX').onclick=fechar;$('#edOk').onclick=()=>{const nv=num($('#edV').value);if(nv<=0)return toast('Informe um valor');const d=$('#edD').value||it.data;
+   const o=Object.assign({},S[it.id]||it,{valor:nv,data:d,desc:$('#edDesc').value.trim()});
+   if(g){o.cat=$('#edC').value;o.pag=$('#edP').value;o.tipo=$('#edT').value}else{const f=$('#edF').value.trim()||'Outros';o.fonte=f[0].toUpperCase()+f.slice(1)}
+   const antigo=S[it.id];put(o);fechar();toast('Alterações salvas',()=>put(antigo))}})}
 function pagarFixo(f,m){
  abrir(`<h2>Pagar “${esc(f.nome)}”</h2><p class="hint">Referente a ${esc(nomeMes(m))}. Vence dia ${f.dia}.</p><div class="row"><div><label for="pfV">Valor pago (R$)</label><input id="pfV" inputmode="decimal" value="${esc(String(f.valor).replace('.',','))}"></div><div><label for="pfD">Data do pagamento</label><input id="pfD" type="date" value="${hoje()}"></div></div><div class="acts"><button class="ok" id="pfOk">Marcar como pago</button><button id="pfX">Cancelar</button></div>`,()=>{
   $('#pfOk').onclick=()=>{const v=num($('#pfV').value);if(v<=0)return toast('Informe o valor');novoGasto({valor:v,data:$('#pfD').value||hoje(),cat:f.cat,pag:f.pag,desc:f.nome,fixo:f.id,fixoMes:m});
@@ -729,7 +742,7 @@ function render(){
  {const b=cfg().backup;$('#ondeSalva').textContent=COM_LOGIN?'Tudo o que você registra fica guardado na sua conta. Entre com o mesmo e-mail e senha em qualquer celular ou computador para ver seus dados. Sem internet, o app continua funcionando e envia o que faltar quando a conexão voltar. O backup é opcional. '+(b?'Último backup: '+new Date(b).toLocaleDateString('pt-BR')+'.':''):'Seus dados ficam só neste celular, mesmo sem internet. Faça um backup de vez em quando e guarde o arquivo (no Drive ou mandando para você mesma), para não perder nada se trocar de aparelho ou limpar o navegador. '+(b?'Último backup: '+new Date(b).toLocaleDateString('pt-BR')+'.':'Nenhum backup feito ainda.')}
  atualizaDesejo();
 }
-function liGasto(g){return `<li><div class="g"><b>${esc(g.desc||g.cat)}</b>${g.semValor?` <button class="sm no" data-a="fixval" data-id="${esc(g.id)}">Informar valor</button>`:''}<small><span class="tag">${esc(g.cat)}</span>${esc(g.pag||'')}${g.humor?' · '+esc(g.humor.toLowerCase()):''}${g.origem?' · da lista de espera':''}${g.fixo?' · fixo':''}${g.parc?' · parcela '+g.parc.i+' de '+g.parc.n+' (total '+brl(g.parc.tot)+')':''}</small></div><span class="val">${brl(g.valor)}</span><button class="sm" data-a="delg" data-id="${esc(g.id)}" aria-label="Apagar">×</button></li>`}
+function liGasto(g){return `<li><div class="g"><b>${esc(g.desc||g.cat)}</b>${g.semValor?` <button class="sm no" data-a="fixval" data-id="${esc(g.id)}">Informar valor</button>`:''}<small><span class="tag">${esc(g.cat)}</span>${esc(g.pag||'')}${g.humor?' · '+esc(g.humor.toLowerCase()):''}${g.origem?' · da lista de espera':''}${g.fixo?' · fixo':''}${g.parc?' · parcela '+g.parc.i+' de '+g.parc.n+' (total '+brl(g.parc.tot)+')':''}</small></div><span class="val">${brl(g.valor)}</span><button class="sm" data-a="editg" data-id="${esc(g.id)}">Editar</button><button class="sm" data-a="delg" data-id="${esc(g.id)}" aria-label="Apagar">×</button></li>`}
 function renderGastos(){
  const m=$('#fMes').value||mesAtual(),q=$('#fBusca').value.trim().toLowerCase();
  const gs=all('g').filter(g=>g.data.startsWith(m)&&(!q||(g.desc+' '+g.cat).toLowerCase().includes(q))).sort((a,b)=>a.data===b.data?b.criado-a.criado:a.data<b.data?1:-1);
@@ -746,7 +759,7 @@ function renderEntradas(){
  const es=all('e'),m=$('#fMesE').value||mesAtual();
  $('#fontes').innerHTML=[...new Set(FONTES.concat(es.map(x=>x.fonte)))].map(f=>`<option value="${esc(f)}">`).join('');
  const l=es.filter(x=>x.data.startsWith(m)).sort((a,b)=>a.data===b.data?b.criado-a.criado:a.data<b.data?1:-1);
- $('#listaEntradas').innerHTML=l.length?`<p class="big">Total: ${brl(l.reduce((s,x)=>s+x.valor,0))}</p><ul class="list">`+l.map(x=>`<li><div class="g"><b>${esc(x.desc||x.fonte)}</b><small><span class="tag">${esc(x.fonte)}</span>${new Date(parseD(x.data)).toLocaleDateString('pt-BR')}</small></div><span class="val" style="color:var(--green)">+${brl(x.valor)}</span><button class="sm" data-a="dele" data-id="${esc(x.id)}" aria-label="Apagar">×</button></li>`).join('')+'</ul>':'<p class="empty">Nenhuma entrada neste mês.</p>';
+ $('#listaEntradas').innerHTML=l.length?`<p class="big">Total: ${brl(l.reduce((s,x)=>s+x.valor,0))}</p><ul class="list">`+l.map(x=>`<li><div class="g"><b>${esc(x.desc||x.fonte)}</b><small><span class="tag">${esc(x.fonte)}</span>${new Date(parseD(x.data)).toLocaleDateString('pt-BR')}</small></div><span class="val" style="color:var(--green)">+${brl(x.valor)}</span><button class="sm" data-a="edite" data-id="${esc(x.id)}">Editar</button><button class="sm" data-a="dele" data-id="${esc(x.id)}" aria-label="Apagar">×</button></li>`).join('')+'</ul>':'<p class="empty">Nenhuma entrada neste mês.</p>';
  $('#porFonte').innerHTML=bars(soma(es.filter(x=>x.data.startsWith(mesAtual())),'fonte').map(([k,v])=>[k,v,brl(v)]),'var(--green)');
 }
 function renderBalanco(){
