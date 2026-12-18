@@ -180,7 +180,8 @@ dialog::backdrop{background:#0008}
    </form>
   </div>
   <div class="box">
-   <h2>Este mês por categoria</h2>
+   <h2 id="porCatTit">Este mês por categoria</h2>
+   <p class="hint" style="margin-top:-6px">Toque numa categoria para ver e editar os lançamentos.</p>
    <div id="porCat"></div>
   </div>
  </div>
@@ -587,6 +588,12 @@ function decidir(d,cedo){
   if($('#dlMais'))$('#dlMais').onclick=()=>{put(Object.assign({},d,{ate:Date.now()+7*DIA}));fechar();toast('Mais 7 dias de pausa')};
   $('#dlX').onclick=fechar})}
 
+let catAberta=null;
+function abrirCat(cat,m){catAberta={cat,m};const l=all('g').filter(g=>g.cat===cat&&g.data.startsWith(m)).sort((a,b)=>a.data===b.data?b.criado-a.criado:a.data<b.data?1:-1),tot=l.reduce((s,g)=>s+g.valor,0);
+ const lim=all('l').find(x=>x.cat===cat&&x.per==='m');
+ abrir(`<h2>${esc(cat)}</h2><p class="hint">${esc(nomeMes(m))} · ${l.length} lançamento${l.length===1?'':'s'}</p><p class="big">Total: ${brl(tot)}${lim&&m===mesAtual()?` <span class="hint">de ${brl(lim.valor)} do limite</span>`:''}</p>
+  <ul class="list" id="catLista">${l.length?l.map(g=>liGasto(g).replace('<small>','<small>'+new Date(parseD(g.data)).toLocaleDateString('pt-BR')+' · ')).join(''):'<li class="empty">Nenhum lançamento.</li>'}</ul><div class="acts"><button class="pri" id="catX">Fechar</button></div>`,()=>{$('#catX').onclick=()=>{catAberta=null;fechar()}})}
+document.body.addEventListener('click',e=>{const b=e.target.closest('[data-cat]');if(b)abrirCat(b.dataset.cat,b.dataset.m)});
 function editar(it){if(!it)return;const g=it.t==='g',v=it.valor>0?String(it.valor).replace('.',','):'';
  const fontes=[...new Set(FONTES.concat(all('e').map(x=>x.fonte)))],pags=['Pix','Débito','Crédito','Dinheiro','Boleto','Débito automático','Extrato'];
  abrir(`<h2>Editar ${g?'saída':'entrada'}</h2>${it.parc?`<p class="hint">Parcela ${it.parc.i} de ${it.parc.n}. A mudança vale só para esta parcela.</p>`:''}${it.fixo?'<p class="hint">Pagamento de um gasto fixo.</p>':''}
@@ -595,10 +602,10 @@ function editar(it){if(!it)return;const g=it.t==='g',v=it.valor>0?String(it.valo
  <div class="row" style="margin-top:10px">${g?`<div><label for="edC">Categoria</label><select id="edC">${opts(CATS.includes(it.cat)?CATS:CATS.concat([it.cat]),it.cat)}</select></div><div><label for="edP">Pagamento</label><select id="edP">${opts(pags.includes(it.pag)?pags:pags.concat([it.pag||'Pix']),it.pag||'Pix')}</select></div>`:`<div><label for="edF">Fonte</label><input id="edF" list="fontes" value="${esc(it.fonte||'')}"></div>`}</div>
  ${g?`<div class="row"><div><label for="edT">Tipo</label><select id="edT"><option value="n"${it.tipo!=='v'?' selected':''}>Necessário</option><option value="v"${it.tipo==='v'?' selected':''}>Vontade</option></select></div></div>`:''}
  <div class="acts"><button class="pri" id="edOk">Salvar alterações</button><button id="edX">Cancelar</button></div>`,()=>{
-  $('#edX').onclick=fechar;$('#edOk').onclick=()=>{const nv=num($('#edV').value);if(nv<=0)return toast('Informe um valor');const d=$('#edD').value||it.data;
+  $('#edX').onclick=()=>{fechar();if(catAberta)abrirCat(catAberta.cat,catAberta.m)};$('#edOk').onclick=()=>{const nv=num($('#edV').value);if(nv<=0)return toast('Informe um valor');const d=$('#edD').value||it.data;
    const o=Object.assign({},S[it.id]||it,{valor:nv,data:d,desc:$('#edDesc').value.trim()});
    if(g){o.cat=$('#edC').value;o.pag=$('#edP').value;o.tipo=$('#edT').value}else{const f=$('#edF').value.trim()||'Outros';o.fonte=f[0].toUpperCase()+f.slice(1)}
-   const antigo=S[it.id];put(o);fechar();toast('Alterações salvas',()=>put(antigo))}})}
+   const antigo=S[it.id];put(o);fechar();toast('Alterações salvas',()=>put(antigo));if(catAberta)abrirCat(catAberta.cat,catAberta.m)}})}
 function pagarFixo(f,m){
  abrir(`<h2>Pagar “${esc(f.nome)}”</h2><p class="hint">Referente a ${esc(nomeMes(m))}. Vence dia ${f.dia}.</p><div class="row"><div><label for="pfV">Valor pago (R$)</label><input id="pfV" inputmode="decimal" value="${esc(String(f.valor).replace('.',','))}"></div><div><label for="pfD">Data do pagamento</label><input id="pfD" type="date" value="${hoje()}"></div></div><div class="acts"><button class="ok" id="pfOk">Marcar como pago</button><button id="pfX">Cancelar</button></div>`,()=>{
   $('#pfOk').onclick=()=>{const v=num($('#pfV').value);if(v<=0)return toast('Informe o valor');novoGasto({valor:v,data:$('#pfD').value||hoje(),cat:f.cat,pag:f.pag,desc:f.nome,fixo:f.id,fixoMes:m});
@@ -784,7 +791,10 @@ function renderGastos(){
  const tot=gs.reduce((s,g)=>s+g.valor,0);
  $('#listaGastos').innerHTML=gs.length?`<p class="big">Total: ${brl(tot)}</p>`+Object.entries(dias).map(([d,l])=>`<div class="day"><span>${esc(fmtD(d))}</span><span>${brl(l.reduce((s,g)=>s+g.valor,0))}</span></div><ul class="list">${l.map(liGasto).join('')}</ul>`).join(''):'<p class="empty">Nenhum gasto neste mês.</p>';
  const pc={};all('g').filter(g=>g.data.startsWith(mesAtual())).forEach(g=>pc[g.cat]=(pc[g.cat]||0)+g.valor);
- $('#porCat').innerHTML=bars(Object.entries(pc).sort((a,b)=>b[1]-a[1]).map(([k,v])=>[k,v,brl(v)]),'var(--blue)');
+ {const mm=$('#fMes').value||mesAtual(),pm={};all('g').filter(g=>g.data.startsWith(mm)).forEach(g=>pm[g.cat]=(pm[g.cat]||0)+g.valor);const rs=Object.entries(pm).sort((a,b)=>b[1]-a[1]),mx=Math.max(1,...rs.map(r=>r[1]));
+ $('#porCatTit').textContent=mm===mesAtual()?'Este mês por categoria':'Por categoria em '+nomeMes(mm);
+ $('#porCat').innerHTML=rs.length?rs.map(([k,v])=>`<button type="button" class="bar" data-cat="${esc(k)}" data-m="${mm}" style="width:100%;border:0;border-radius:10px;padding:6px 8px;min-height:44px;text-align:start;font-weight:400;background:transparent"><span style="text-decoration:underline">${esc(k)}</span><div class="track" style="--c:var(--blue)"><i style="width:${v/mx*100}%"></i></div><b>${brl(v)} ›</b></button>`).join(''):'<p class="empty">Nenhuma saída neste mês.</p>';
+ if(catAberta&&dlg.open&&$('#catLista'))abrirCat(catAberta.cat,catAberta.m)}
 }
 const FONTES=['Salário','Freelance','Vendas','Pix recebido','Rendimentos','Benefícios','Reembolso','Presente','Outros'];
 const soma=(a,k)=>{const o={};a.forEach(x=>o[x[k]||'Outros']=(o[x[k]||'Outros']||0)+x.valor);return Object.entries(o).sort((a,b)=>b[1]-a[1])};
