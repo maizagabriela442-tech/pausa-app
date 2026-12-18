@@ -272,6 +272,7 @@ dialog::backdrop{background:#0008}
  <div style="margin-top:20px">
   <div class="row"><div><label for="fMesE">Mês</label><input id="fMesE" type="month"></div></div>
   <div id="listaEntradas"></div>
+  <div class="box" style="margin-top:16px"><h3>Transferências entre suas contas</h3><p class="hint">Não contam como entrada nem como saída. O app cruza os extratos para encontrá-las.</p><div class="acts" style="margin-bottom:8px"><button type="button" class="pri" data-cruza="1">Cruzar extratos agora</button></div><ul class="list" id="listaInternas"></ul></div>
  </div>
 </section>
 
@@ -432,7 +433,7 @@ function loadLocal(){try{S=JSON.parse(localStorage.getItem(LK)||'{}')||{}}catch(
 function saveLocal(){try{localStorage.setItem(LK,JSON.stringify(S))}catch(e){}}
 function put(it){S[it.id]=it;saveLocal();window.Nuvem&&Nuvem.set(it);render()}
 function del(id){const old=S[id];delete S[id];saveLocal();window.Nuvem&&Nuvem.del(id);render();if(old&&old.autom&&S[old.fixo]&&!(S[old.fixo].pulados||[]).includes(old.fixoMes))put(Object.assign({},S[old.fixo],{pulados:[...(S[old.fixo].pulados||[]),old.fixoMes]}));return old}
-const all=t=>Object.values(S).filter(x=>x.t===t).map(x=>x.t==='g'&&!(+x.valor>0)?Object.assign({},x,{valor:0,semValor:true}):x);
+const all=t=>Object.values(S).filter(x=>x.t===t&&!x.interna).map(x=>x.t==='g'&&!(+x.valor>0)?Object.assign({},x,{valor:0,semValor:true}):x);
 const cfg=()=>S.config||{id:'config',t:'c'};
 function setSync(t){$('#sync').textContent=t}
 
@@ -700,6 +701,23 @@ async function lerPDF(buf){const L=await leitorPDF();let pdf,senha;
  for(let p=1;p<=pdf.numPages;p++){const tc=await (await pdf.getPage(p)).getTextContent();const rows=[];for(const it of tc.items){if(!it.str||!it.str.trim())continue;const y=it.transform[5],x=it.transform[4];let r=rows.find(r=>Math.abs(r.y-y)<3);if(!r){r={y,its:[]};rows.push(r)}r.its.push({x,s:it.str})}
   rows.sort((a,b)=>b.y-a.y);for(const r of rows){r.its.sort((a,b)=>a.x-b.x);ls.push(r.its.map(i=>i.s).join('  '))}}
  return lerLinhasExtrato(ls)}
+const ehTransf=d=>/pix|ted\b|doc\b|transf|entre contas|mesma titularidade/i.test(d||'');
+const dias=(a,b)=>Math.abs(Math.round((parseD(a)-parseD(b))/DIA));
+const normD=d=>String(d||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]/g,'');
+const mesmaDesc=(a,b)=>{a=normD(a);b=normD(b);if(!a||!b)return true;return a.includes(b.slice(0,8))||b.includes(a.slice(0,8))};
+function cruzamentos(){const es=all('e'),gs=all('g').filter(g=>!g.fixo),usa=new Set(),tr=[],rp=[];
+ es.slice().sort((a,b)=>a.data<b.data?-1:1).forEach(e=>{const g=gs.find(g=>!usa.has(g.id)&&Math.abs(g.valor-e.valor)<.005&&dias(g.data,e.data)<=3&&(ehTransf(e.desc)||ehTransf(g.desc)||g.cat==='Transferência'||e.fonte==='Pix recebido'));if(g){usa.add(g.id);usa.add(e.id);tr.push([g,e])}});
+ for(const L of [es,gs]){const l=L.filter(x=>x.imp&&!usa.has(x.id)).sort((a,b)=>a.criado-b.criado);l.forEach((x,i)=>{if(usa.has(x.id))return;const y=l.slice(i+1).find(y=>!usa.has(y.id)&&y.imp!==x.imp&&Math.abs(y.valor-x.valor)<.005&&dias(y.data,x.data)<=1&&mesmaDesc(y.desc,x.desc));if(y){usa.add(y.id);rp.push([x,y])}})}
+ return {tr,rp}}
+function revisarCruzamento(){const {tr,rp}=cruzamentos(),dt=d=>new Date(parseD(d)).toLocaleDateString('pt-BR');
+ if(!tr.length&&!rp.length)return abrir(`<h2>Nada para revisar</h2><p>Não encontrei transferências entre contas nem lançamentos repetidos.</p><div class="acts"><button class="pri" id="cxX">Ok</button></div>`,()=>$('#cxX').onclick=fechar);
+ abrir(`<h2>Cruzamento dos extratos</h2>
+ ${tr.length?`<h3>Transferências entre suas contas</h3><p class="hint">O mesmo dinheiro saiu de uma conta e entrou em outra. Marcadas, a saída e a entrada deixam de contar nas somas.</p><ul class="list">${tr.map(([g,e],i)=>`<li style="flex-wrap:wrap"><input type="checkbox" data-ct="${i}" checked style="width:22px;min-height:22px;flex:none"><div class="g"><b>${brl(e.valor)}</b><small>Saiu em ${dt(g.data)}: ${esc(g.desc||g.cat)}<br>Entrou em ${dt(e.data)}: ${esc(e.desc||e.fonte)}</small></div></li>`).join('')}</ul>`:''}
+ ${rp.length?`<h3>Lançamentos repetidos</h3><p class="hint">Aparecem em dois extratos importados. Marcados, a cópia é apagada e fica só um.</p><ul class="list">${rp.map(([a,b],i)=>`<li style="flex-wrap:wrap"><input type="checkbox" data-cr="${i}" checked style="width:22px;min-height:22px;flex:none"><div class="g"><b>${a.t==='e'?'Entrada':'Saída'} de ${brl(a.valor)}</b><small>${dt(a.data)}: ${esc(a.desc||'')}<br>e ${dt(b.data)}: ${esc(b.desc||'')}</small></div></li>`).join('')}</ul>`:''}
+ <div class="acts"><button class="pri" id="cxOk">Aplicar</button><button id="cxX">Cancelar</button></div>`,()=>{$('#cxX').onclick=fechar;
+  $('#cxOk').onclick=()=>{let n=0;document.querySelectorAll('[data-ct]').forEach(c=>{if(!c.checked)return;const [g,e]=tr[c.dataset.ct];put(Object.assign({},S[g.id],{interna:true,par:e.id}));put(Object.assign({},S[e.id],{interna:true,par:g.id}));n++});
+   let m=0;document.querySelectorAll('[data-cr]').forEach(c=>{if(!c.checked)return;del(rp[c.dataset.cr][1].id);m++});fechar();toast(`${n} transferência${n===1?'':'s'} marcada${n===1?'':'s'} e ${m} repetido${m===1?'':'s'} removido${m===1?'':'s'}`)}})}
+document.body.addEventListener('click',e=>{if(e.target.closest('[data-cruza]'))revisarCruzamento();const u=e.target.closest('[data-desint]');if(u){const x=S[u.dataset.desint];if(!x)return;const p=x.par&&S[x.par];put(Object.assign({},x,{interna:false,par:null}));if(p)put(Object.assign({},p,{interna:false,par:null}));toast('Voltou a contar nas somas')}});
 const chave=x=>x.fitid?'id:'+x.fitid:'h:'+x.data+'|'+x.valor.toFixed(2)+'|'+x.desc.toLowerCase().slice(0,40);
 let IMP=[];
 async function importarArquivo(f){let t,tx,buf;try{buf=await f.arrayBuffer()}catch(e){return toast('Não consegui ler o arquivo')}
@@ -707,23 +725,26 @@ async function importarArquivo(f){let t,tx,buf;try{buf=await f.arrayBuffer()}cat
  else{try{t=new TextDecoder('utf-8').decode(buf);if(t.includes('\uFFFD'))t=new TextDecoder('windows-1252').decode(buf)}catch(e){return toast('Não consegui ler o arquivo')}
   tx=/<OFX>|<STMTTRN>/i.test(t)?lerOFX(t):lerCSV(t)}
  if(tx===null||!tx.length)return abrir(`<h2>Não reconheci esse extrato</h2><p>Não encontrei lançamentos com data e valor nesse arquivo. Envie o extrato em <b>PDF</b>, <b>OFX</b> ou <b>CSV</b> baixado do app ou do site do banco. PDF escaneado ou print de tela não tem texto para ler. Se for um PDF do banco e mesmo assim não funcionar, me conte qual é o banco para eu ajustar.</p><div class="acts"><button class="pri" id="ixX">Entendi</button></div>`,()=>$('#ixX').onclick=fechar);
- const ja=new Set(Object.values(S).map(x=>x.imp).filter(Boolean)),man=all('g').concat(all('e')),usados=new Set();
+ const ja=new Set(Object.values(S).map(x=>x.imp).filter(Boolean)),man=all('g').concat(all('e')),usados=new Set(),parUsado=new Set();
  const achaFixo=x=>{if(x.valor>=0)return null;const v=-x.valor,m=x.data.slice(0,7),d=x.desc.toLowerCase();const c=statusFixos(m).filter(s=>!s.pg&&!usados.has(s.f.id+m)&&Math.abs(s.f.valor-v)<=Math.max(1,s.f.valor*.02));
   const f=c.find(s=>s.f.nome.toLowerCase().split(/\s+/).some(w=>w.length>3&&d.includes(w)))||(c.length===1?c[0]:null);if(f){usados.add(f.f.id+m);return {id:f.f.id,m,nome:f.f.nome}}return null};
  IMP=tx.map((x,i)=>{const k=chave(x),saida=x.valor<0,v=Math.abs(x.valor),dup=ja.has(k),parecido=!dup&&man.some(y=>!y.imp&&y.data===x.data&&Math.abs(y.valor-v)<.005&&(y.t==='g')===saida),ig=ignorar(x.desc);
-  const fx=!dup&&!parecido&&!ig?achaFixo(x):null;
-  return {i,k,data:x.data,valor:v,desc:x.desc||'(sem descrição)',saida,fx,cat:saida?(fx?S[fx.id].cat:catDe(x.desc)):fonteDe(x.desc),ok:!dup&&!parecido&&!ig,nota:dup?'já importado':parecido?'parece já registrado':ig?'pagamento de fatura ou transferência entre contas':fx?'vai marcar como pago o fixo “'+fx.nome+'”':''}}).sort((a,b)=>a.data<b.data?-1:1);
+  const rep=!dup&&!parecido&&man.find(y=>y.imp&&y.imp!==k&&(y.t==='g')===saida&&Math.abs(y.valor-v)<.005&&dias(y.data,x.data)<=1&&mesmaDesc(y.desc,x.desc));
+  const par=!dup&&!parecido&&!rep&&!ig?man.find(y=>!parUsado.has(y.id)&&!y.fixo&&(y.t==='g')!==saida&&Math.abs(y.valor-v)<.005&&dias(y.data,x.data)<=3&&(ehTransf(x.desc)||ehTransf(y.desc||'')||y.cat==='Transferência')):null;if(par)parUsado.add(par.id);
+  const fx=!dup&&!parecido&&!rep&&!par&&!ig?achaFixo(x):null;
+  return {i,k,data:x.data,valor:v,desc:x.desc||'(sem descrição)',saida,fx,cat:saida?(fx?S[fx.id].cat:catDe(x.desc)):fonteDe(x.desc),par:par?par.id:null,ok:!dup&&!parecido&&!rep&&!ig,nota:dup?'já importado':rep?'parece repetido de outro extrato':parecido?'parece já registrado':par?`transferência entre suas contas (casa com ${par.t==='g'?'a saída':'a entrada'} de ${new Date(parseD(par.data)).toLocaleDateString('pt-BR')}): não vai contar`:ig?'pagamento de fatura ou transferência entre contas':fx?'vai marcar como pago o fixo “'+fx.nome+'”':''}}).sort((a,b)=>a.data<b.data?-1:1);
  const fontes=[...new Set(FONTES.concat(all('e').map(x=>x.fonte)))];
  abrir(`<h2>Conferir extrato</h2><p class="hint">Toque no valor para trocar entre entrada e saída. ${IMP.length} lançamentos de ${new Date(parseD(IMP[0].data)).toLocaleDateString('pt-BR')} a ${new Date(parseD(IMP[IMP.length-1].data)).toLocaleDateString('pt-BR')}. Desmarque o que não quer importar e ajuste as categorias.</p>
   <p id="ixRes" class="big"></p>
-  <ul class="list">${IMP.map(x=>`<li style="flex-wrap:wrap"><input type="checkbox" data-ix="${x.i}" ${x.ok?'checked':''} style="width:22px;min-height:22px;flex:none" aria-label="Importar"><div class="g" style="flex:1 1 180px"><b>${esc(x.desc)}</b><small>${new Date(parseD(x.data)).toLocaleDateString('pt-BR')}${x.nota?' · <span style="color:'+(x.fx?'var(--green)':'var(--red)')+'">'+esc(x.nota)+'</span>':''}</small></div>
+  <ul class="list">${IMP.map(x=>`<li style="flex-wrap:wrap"><input type="checkbox" data-ix="${x.i}" ${x.ok?'checked':''} style="width:22px;min-height:22px;flex:none" aria-label="Importar"><div class="g" style="flex:1 1 180px"><b>${esc(x.desc)}</b><small>${new Date(parseD(x.data)).toLocaleDateString('pt-BR')}${x.nota?' · <span style="color:'+(x.fx?'var(--green)':x.par?'#b07b00':'var(--red)')+'">'+esc(x.nota)+'</span>':''}</small></div>
    <select data-ixc="${x.i}" style="width:auto;flex:1 1 140px;min-height:38px;font-size:14px">${opts(x.saida?CATS:fontes,x.cat)}</select><button type="button" class="sm" data-ixt="${x.i}" title="Trocar entre entrada e saída" style="color:${x.saida?'var(--red)':'var(--green)'};font-weight:800">${x.saida?'Saída −':'Entrada +'}${brl(x.valor)}</button></li>`).join('')}</ul>
   <div class="acts" style="position:sticky;bottom:-22px;background:var(--bg);padding:10px 0"><button class="pri" id="ixOk">Importar selecionados</button><button id="ixX">Cancelar</button></div>`,()=>{
   dlg.classList.add('wide');const res=()=>{const s=IMP.filter(x=>x.ok),sa=s.filter(x=>x.saida).reduce((a,x)=>a+x.valor,0),en=s.filter(x=>!x.saida).reduce((a,x)=>a+x.valor,0);$('#ixRes').textContent=`${s.length} selecionados: entradas ${brl(en)} · saídas ${brl(sa)}`};res();
   $('#dlgBody').addEventListener('change',e=>{const a=e.target.dataset;if(a.ix!==undefined){IMP.find(x=>x.i==a.ix).ok=e.target.checked;res()}if(a.ixc!==undefined)IMP.find(x=>x.i==a.ixc).cat=e.target.value});
   $('#dlgBody').onclick=e=>{const b=e.target.closest('[data-ixt]');if(!b)return;const x=IMP.find(y=>y.i==b.dataset.ixt);x.saida=!x.saida;x.fx=null;x.cat=x.saida?catDe(x.desc):fonteDe(x.desc);b.style.color=x.saida?'var(--red)':'var(--green)';b.textContent=(x.saida?'Saída −':'Entrada +')+brl(x.valor);const s=$(`[data-ixc="${x.i}"]`);s.innerHTML=opts(x.saida?CATS:fontes,x.cat);res()};
   $('#ixX').onclick=()=>{dlg.classList.remove('wide');fechar()};
-  $('#ixOk').onclick=()=>{const s=IMP.filter(x=>x.ok);s.forEach(x=>{if(x.saida)novoGasto(Object.assign({valor:x.valor,data:x.data,cat:x.cat,desc:x.desc,pag:'Extrato',imp:x.k},x.fx&&S[x.fx.id]?{fixo:x.fx.id,fixoMes:x.fx.m,desc:S[x.fx.id].nome,pag:S[x.fx.id].pag}:{}),true);else put({id:uid(),t:'e',valor:x.valor,data:x.data,fonte:x.cat,desc:x.desc,criado:Date.now(),imp:x.k})});
+  $('#ixOk').onclick=()=>{const s=IMP.filter(x=>x.ok);s.forEach(x=>{const nid=uid(),pr=x.par&&S[x.par]?{interna:true,par:x.par}:{};if(pr.par)put(Object.assign({},S[x.par],{interna:true,par:nid}));
+   if(x.saida)novoGasto(Object.assign({id:nid,valor:x.valor,data:x.data,cat:x.cat,desc:x.desc,pag:'Extrato',imp:x.k},x.fx&&S[x.fx.id]?{fixo:x.fx.id,fixoMes:x.fx.m,desc:S[x.fx.id].nome,pag:S[x.fx.id].pag}:{},pr),true);else put(Object.assign({id:nid,t:'e',valor:x.valor,data:x.data,fonte:x.cat,desc:x.desc,criado:Date.now(),imp:x.k},pr))});
    dlg.classList.remove('wide');fechar();toast(s.length+' lançamentos importados');location.hash='inicio'}})}
 document.body.addEventListener('click',e=>{if(e.target.closest('[data-imp]'))$('#arqExt').click()});
 $('#arqExt').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)importarArquivo(f)};
@@ -780,6 +801,7 @@ function render(){if(!render.auto){render.auto=1;setTimeout(()=>{autoFixos();ren
   if(atr.length)ag+=`<div class="ins" style="border-color:var(--red)"><b>${atr.length===1?'1 conta fixa atrasada':atr.length+' contas fixas atrasadas'}:</b> ${atr.map(x=>esc(x.f.nome)).join(', ')}. <a href="#fixos">Ver</a></div>`;
   if(logo.length)ag+=`<div class="ins" style="border-color:var(--amber)"><b>Vence em breve:</b> ${logo.map(x=>esc(x.f.nome)+' (dia '+x.f.dia+')').join(', ')}. <a href="#fixos">Ver</a></div>`;}
  all('l').forEach(l=>{const u=usoLimite(l);if(u.pct>=80)ag+=`<div class="ins" style="border-color:${u.pct>=100?'var(--red)':'var(--amber)'}"><b>${esc(l.cat)}:</b> ${u.resta>=0?`restam ${brl(u.resta)} ${perTxt(l)} (${Math.round(u.pct)}% usado)`:`passou ${brl(-u.resta)} do limite ${perTxt(l)}`}. <a href="#limites">Ver</a></div>`});
+ {const c=cruzamentos(),n=c.tr.length+c.rp.length;if(n)ag+=`<div class="ins" style="border-color:var(--amber)"><b>Encontrei ${c.tr.length?c.tr.length+' possíve'+(c.tr.length>1?'is transferências':'l transferência')+' entre suas contas':''}${c.tr.length&&c.rp.length?' e ':''}${c.rp.length?c.rp.length+' lançamento'+(c.rp.length>1?'s repetidos':' repetido'):''}.</b> Elas podem estar aumentando suas entradas ou saídas. <button class="sm" data-cruza="1">Revisar</button></div>`}
  if(orc&&gMes>orc)ag+=`<div class="ins" style="border-color:var(--red)">Você passou ${brl(gMes-orc)} do orçamento deste mês.</div>`;
  const mp=metaPrincipal();if(mp)ag+=`<p>Meta principal: <b>${esc(mp.nome)}</b></p><div class="track" style="--c:var(--green)"><i style="width:${Math.min(100,mp.guardado/mp.alvo*100)}%"></i></div><p class="hint">${brl(mp.guardado)} de ${brl(mp.alvo)}</p>`;
  const ult=gs.sort((a,b)=>b.criado-a.criado).slice(0,4);
@@ -809,7 +831,9 @@ function renderGastos(){
 const FONTES=['Salário','Freelance','Vendas','Pix recebido','Rendimentos','Benefícios','Reembolso','Presente','Outros'];
 const soma=(a,k)=>{const o={};a.forEach(x=>o[x[k]||'Outros']=(o[x[k]||'Outros']||0)+x.valor);return Object.entries(o).sort((a,b)=>b[1]-a[1])};
 const nomeMes=m=>parseD(m+'-01').toLocaleDateString('pt-BR',{month:'long',year:'numeric'});
-function renderEntradas(){
+function renderInternas(){const l=Object.values(S).filter(x=>x.interna&&x.t==='e').sort((a,b)=>a.data<b.data?1:-1),dt=d=>new Date(parseD(d)).toLocaleDateString('pt-BR');
+ $('#listaInternas').innerHTML=l.length?l.map(e=>{const g=S[e.par];return `<li><div class="g"><b>${brl(e.valor)}</b><small>${g?'Saiu em '+dt(g.data)+': '+esc(g.desc||g.cat)+' · ':''}Entrou em ${dt(e.data)}: ${esc(e.desc||e.fonte)}</small></div><button class="sm" data-desint="${esc(e.id)}">Não é transferência</button></li>`}).join(''):'<li class="empty">Nenhuma transferência marcada.</li>'}
+function renderEntradas(){renderInternas();
  const es=all('e'),m=$('#fMesE').value||mesAtual();
  $('#fontes').innerHTML=[...new Set(FONTES.concat(es.map(x=>x.fonte)))].map(f=>`<option value="${esc(f)}">`).join('');
  const l=es.filter(x=>x.data.startsWith(m)).sort((a,b)=>a.data===b.data?b.criado-a.criado:a.data<b.data?1:-1);
