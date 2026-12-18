@@ -191,6 +191,7 @@ dialog::backdrop{background:#0008}
    <div><label for="fBusca">Buscar</label><input id="fBusca" type="search" placeholder="Descrição ou categoria"></div>
   </div>
   <div id="listaGastos"></div>
+  <div class="box" style="margin-top:16px"><h3>Extratos importados</h3><p class="hint">Apague um extrato para remover de uma vez todos os lançamentos que vieram dele.</p><ul class="list" id="listaLotes"></ul></div>
  </div>
 </section>
 
@@ -379,6 +380,10 @@ dialog::backdrop{background:#0008}
    <div id="contaBox" hidden><h2 style="margin-top:20px">Sua conta</h2><p>Conectada como <b id="quem"></b></p><div class="acts"><button type="button" id="sairBtn">Sair da conta</button></div></div>
    <h2 style="margin-top:20px">Seus dados</h2>
    <p class="hint" id="ondeSalva"></p>
+   <h2 style="margin-top:20px">Apagar registros</h2>
+   <div class="row"><div><label for="apMes">Mês</label><input id="apMes" type="month"></div><div><label for="apTipo">O quê</label><select id="apTipo"><option value="g">Saídas</option><option value="e">Entradas</option><option value="ge">Saídas e entradas</option></select></div></div>
+   <div class="row"><div><label for="apOrig">Quais</label><select id="apOrig"><option value="imp">Só os importados de extrato</option><option value="man">Só os lançados à mão</option><option value="all">Todos</option></select></div></div>
+   <div class="acts"><button type="button" class="no" id="apBtn">Apagar registros do mês</button><button type="button" id="apTudo">Apagar todos os meus dados</button></div>
    <div class="acts"><button type="button" class="pri" id="exportar">Fazer backup</button><button type="button" id="importar">Restaurar backup</button><button type="button" id="copiar">Copiar para planilha</button></div><input type="file" id="arq" accept=".json,application/json" hidden>
   </div>
  </div>
@@ -720,7 +725,8 @@ function revisarCruzamento(){const {tr,rp}=cruzamentos(),dt=d=>new Date(parseD(d
 document.body.addEventListener('click',e=>{if(e.target.closest('[data-cruza]'))revisarCruzamento();const u=e.target.closest('[data-desint]');if(u){const x=S[u.dataset.desint];if(!x)return;const p=x.par&&S[x.par];put(Object.assign({},x,{interna:false,par:null}));if(p)put(Object.assign({},p,{interna:false,par:null}));toast('Voltou a contar nas somas')}});
 const chave=x=>x.fitid?'id:'+x.fitid:'h:'+x.data+'|'+x.valor.toFixed(2)+'|'+x.desc.toLowerCase().slice(0,40);
 let IMP=[];
-async function importarArquivo(f){let t,tx,buf;try{buf=await f.arrayBuffer()}catch(e){return toast('Não consegui ler o arquivo')}
+let ARQNOME='';
+async function importarArquivo(f){ARQNOME=f&&f.name||'';let t,tx,buf;try{buf=await f.arrayBuffer()}catch(e){return toast('Não consegui ler o arquivo')}
  const mg=new Uint8Array(buf.slice(0,5));if(String.fromCharCode(...mg)==='%PDF-'){toast('Lendo o PDF…');try{tx=await lerPDF(buf)}catch(e){if(e&&e.cancelado)return;return abrir(`<h2>Não consegui abrir esse PDF</h2><p>${esc(e&&e.message||'')}</p><p class="hint">Se o problema continuar, tente exportar o extrato em OFX ou CSV.</p><div class="acts"><button class="pri" id="ixX">Entendi</button></div>`,()=>$('#ixX').onclick=fechar)}}
  else{try{t=new TextDecoder('utf-8').decode(buf);if(t.includes('\uFFFD'))t=new TextDecoder('windows-1252').decode(buf)}catch(e){return toast('Não consegui ler o arquivo')}
   tx=/<OFX>|<STMTTRN>/i.test(t)?lerOFX(t):lerCSV(t)}
@@ -743,12 +749,27 @@ async function importarArquivo(f){let t,tx,buf;try{buf=await f.arrayBuffer()}cat
   $('#dlgBody').addEventListener('change',e=>{const a=e.target.dataset;if(a.ix!==undefined){IMP.find(x=>x.i==a.ix).ok=e.target.checked;res()}if(a.ixc!==undefined)IMP.find(x=>x.i==a.ixc).cat=e.target.value});
   $('#dlgBody').onclick=e=>{const b=e.target.closest('[data-ixt]');if(!b)return;const x=IMP.find(y=>y.i==b.dataset.ixt);x.saida=!x.saida;x.fx=null;x.cat=x.saida?catDe(x.desc):fonteDe(x.desc);b.style.color=x.saida?'var(--red)':'var(--green)';b.textContent=(x.saida?'Saída −':'Entrada +')+brl(x.valor);const s=$(`[data-ixc="${x.i}"]`);s.innerHTML=opts(x.saida?CATS:fontes,x.cat);res()};
   $('#ixX').onclick=()=>{dlg.classList.remove('wide');fechar()};
-  $('#ixOk').onclick=()=>{const s=IMP.filter(x=>x.ok);s.forEach(x=>{const nid=uid(),pr=x.par&&S[x.par]?{interna:true,par:x.par}:{};if(pr.par)put(Object.assign({},S[x.par],{interna:true,par:nid}));
-   if(x.saida)novoGasto(Object.assign({id:nid,valor:x.valor,data:x.data,cat:x.cat,desc:x.desc,pag:'Extrato',imp:x.k},x.fx&&S[x.fx.id]?{fixo:x.fx.id,fixoMes:x.fx.m,desc:S[x.fx.id].nome,pag:S[x.fx.id].pag}:{},pr),true);else put(Object.assign({id:nid,t:'e',valor:x.valor,data:x.data,fonte:x.cat,desc:x.desc,criado:Date.now(),imp:x.k},pr))});
+  $('#ixOk').onclick=()=>{const s=IMP.filter(x=>x.ok),lote=uid();if(s.length)put({id:lote,t:'x',nome:ARQNOME||'Extrato',criado:Date.now(),n:s.length,de:s[0].data,ate:s[s.length-1].data});s.forEach(x=>{const nid=uid(),pr=x.par&&S[x.par]?{interna:true,par:x.par}:{};if(pr.par)put(Object.assign({},S[x.par],{interna:true,par:nid}));
+   if(x.saida)novoGasto(Object.assign({id:nid,valor:x.valor,data:x.data,cat:x.cat,desc:x.desc,pag:'Extrato',imp:x.k},x.fx&&S[x.fx.id]?{fixo:x.fx.id,fixoMes:x.fx.m,desc:S[x.fx.id].nome,pag:S[x.fx.id].pag}:{},pr,{lote}),true);else put(Object.assign({id:nid,t:'e',valor:x.valor,data:x.data,fonte:x.cat,desc:x.desc,criado:Date.now(),imp:x.k,lote},pr))});
    dlg.classList.remove('wide');fechar();toast(s.length+' lançamentos importados');location.hash='inicio'}})}
 document.body.addEventListener('click',e=>{if(e.target.closest('[data-imp]'))$('#arqExt').click()});
 $('#arqExt').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)importarArquivo(f)};
 
+function lotes(){const L={};Object.values(S).filter(x=>(x.t==='g'||x.t==='e')&&(x.lote||x.imp)).forEach(x=>{const k=x.lote||('antigo-'+Math.floor((x.criado||0)/30000));(L[k]=L[k]||{id:k,itens:[]}).itens.push(x)});
+ return Object.values(L).map(l=>{const info=S[l.id]||{},ds=l.itens.map(x=>x.data).sort();return Object.assign(l,{nome:info.nome||'Extrato importado',criado:info.criado||Math.min(...l.itens.map(x=>x.criado||0)),de:ds[0],ate:ds[ds.length-1],en:l.itens.filter(x=>x.t==='e'&&!x.interna).reduce((s,x)=>s+(+x.valor||0),0),sa:l.itens.filter(x=>x.t==='g'&&!x.interna).reduce((s,x)=>s+(+x.valor||0),0)})}).sort((a,b)=>b.criado-a.criado)}
+function renderLotes(){const ls=lotes(),dt=d=>new Date(parseD(d)).toLocaleDateString('pt-BR');
+ $('#listaLotes').innerHTML=ls.length?ls.map(l=>`<li style="flex-wrap:wrap"><div class="g"><b>${esc(l.nome)}</b><small>Importado em ${new Date(l.criado).toLocaleDateString('pt-BR')} · ${l.itens.length} lançamentos de ${dt(l.de)} a ${dt(l.ate)} · entradas ${brl(l.en)} · saídas ${brl(l.sa)}</small></div><button class="sm no" data-lote="${esc(l.id)}">Apagar extrato</button></li>`).join(''):'<li class="empty">Nenhum extrato importado.</li>'}
+function apagarVarios(itens,titulo,extra){if(!itens.length)return toast('Nada para apagar');const ids=new Set(itens.map(x=>x.id));
+ abrir(`<h2>${esc(titulo)}</h2><p>Isso vai apagar <b>${itens.filter(x=>x.t!=='x').length} registro${itens.filter(x=>x.t!=='x').length>1?'s':''}</b>${extra?' '+extra:''}. Você pode desfazer logo em seguida.</p><div class="acts"><button class="no" id="avOk">Apagar</button><button id="avX">Cancelar</button></div>`,()=>{$('#avX').onclick=fechar;
+  $('#avOk').onclick=()=>{const olds=[],solt=[];itens.forEach(x=>{if(x.par&&S[x.par]&&!ids.has(x.par)){solt.push(S[x.par]);put(Object.assign({},S[x.par],{interna:false,par:null}))}const o=del(x.id);if(o)olds.push(o)});fechar();toast(olds.filter(x=>x.t!=='x').length+' registros apagados',()=>{olds.forEach(put);solt.forEach(put)})}})}
+document.body.addEventListener('click',e=>{const b=e.target.closest('[data-lote]');if(!b)return;const l=lotes().find(l=>l.id===b.dataset.lote);if(!l)return;const it=l.itens.slice();if(S[l.id])it.push(S[l.id]);apagarVarios(it.filter(x=>x.t!=='x').concat(S[l.id]?[S[l.id]]:[]).filter((x,i,a)=>a.indexOf(x)===i),'Apagar o extrato “'+l.nome+'”?','que vieram desse extrato')});
+$('#apMes').value=mesAtual();
+$('#apBtn').onclick=()=>{const m=$('#apMes').value,t=$('#apTipo').value,o=$('#apOrig').value;if(!m)return toast('Escolha o mês');
+ const it=Object.values(S).filter(x=>t.includes(x.t)&&x.data&&x.data.startsWith(m)&&(o==='all'||(o==='imp')===!!(x.imp||x.lote)));
+ apagarVarios(it,'Apagar registros de '+nomeMes(m)+'?','('+({g:'saídas',e:'entradas',ge:'saídas e entradas'})[t]+', '+({imp:'só importados',man:'só lançados à mão',all:'todos'})[o]+')')};
+$('#apTudo').onclick=()=>{const it=Object.values(S).filter(x=>x.id!=='config');if(!it.length)return toast('Nada para apagar');
+ abrir(`<h2>Apagar todos os seus dados?</h2><p>Isso apaga <b>todas</b> as entradas, saídas, fixos, limites, metas, desejos e extratos (${it.length} registros). Faça um backup antes, se quiser guardar.</p><label for="atC">Para confirmar, digite APAGAR</label><input id="atC" autocomplete="off"><div class="acts"><button class="no" id="atOk">Apagar tudo</button><button id="atX">Cancelar</button></div>`,()=>{$('#atX').onclick=fechar;
+  $('#atOk').onclick=()=>{if($('#atC').value.trim().toUpperCase()!=='APAGAR')return toast('Digite APAGAR para confirmar');const olds=it.map(x=>del(x.id)).filter(Boolean);fechar();toast('Todos os dados foram apagados',()=>olds.forEach(put))}})};
 function renderFixInicio(){const m=mesAtual(),l=statusFixos(m);if(!l.length){$('#fixInicio').innerHTML='<p class="empty">Nenhum gasto fixo cadastrado. <a href="#fixos">Cadastrar aluguel, contas e assinaturas</a></p>';return}
  const tot=l.reduce((s,x)=>s+(x.pg?x.pg.valor:x.f.valor),0),pago=l.filter(x=>x.pg).reduce((s,x)=>s+x.pg.valor,0),pend=l.filter(x=>!x.pg);
  const cor={atrasado:'var(--red)',logo:'var(--amber)',aberto:'var(--line)'},txt={atrasado:'Atrasado',logo:'Vence em breve',aberto:'A vencer'};
@@ -809,7 +830,7 @@ function render(){if(!render.auto){render.auto=1;setTimeout(()=>{autoFixos();ren
  if(!ag)ag='<p class="empty">Comece registrando seu primeiro gasto do dia ao lado, ou coloque um desejo na lista de espera.</p>';
  $('#agora').innerHTML=ag;
 
- renderGastos();renderFixos();renderFixInicio();renderSemana();renderLimites();renderEntradas();renderBalanco();renderEspera(esp,ds);renderMetas(ms,desis);renderRev(gs,revs);renderPadroes(gs,ds);
+ renderGastos();renderLotes();renderFixos();renderFixInicio();renderSemana();renderLimites();renderEntradas();renderBalanco();renderEspera(esp,ds);renderMetas(ms,desis);renderRev(gs,revs);renderPadroes(gs,ds);
  const c=cfg();if(document.activeElement?.closest('#fHora,#fOrc')==null){$('#aRenda').value=c.renda||'';$('#aHoras').value=c.horas||'';$('#aHora').value=c.hora||'';$('#aOrc').value=c.orc||''}
  const h=horaValor();$('#horaAtual').textContent=h?`Sua hora vale ${brl(h)}.`:'';
  {const b=cfg().backup;$('#ondeSalva').textContent=COM_LOGIN?'Tudo o que você registra fica guardado na sua conta. Entre com o mesmo e-mail e senha em qualquer celular ou computador para ver seus dados. Sem internet, o app continua funcionando e envia o que faltar quando a conexão voltar. O backup é opcional. '+(b?'Último backup: '+new Date(b).toLocaleDateString('pt-BR')+'.':''):'Seus dados ficam só neste celular, mesmo sem internet. Faça um backup de vez em quando e guarde o arquivo (no Drive ou mandando para você mesma), para não perder nada se trocar de aparelho ou limpar o navegador. '+(b?'Último backup: '+new Date(b).toLocaleDateString('pt-BR')+'.':'Nenhum backup feito ainda.')}
